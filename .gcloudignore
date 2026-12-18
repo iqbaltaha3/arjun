@@ -1,0 +1,14 @@
+.git/
+.gitignore
+data/
+*.db
+*.db-wal
+*.db-shm
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
