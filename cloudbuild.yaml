@@ -12,7 +12,7 @@ steps:
     args:
       - build
       - -t
-      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-backend:$SHORT_SHA
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-backend:$BUILD_ID
       - -t
       - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-backend:latest
       - ./backend
@@ -22,7 +22,7 @@ steps:
     args:
       - build
       - -t
-      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-frontend:$SHORT_SHA
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-frontend:$BUILD_ID
       - -t
       - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-frontend:latest
       - ./frontend
@@ -45,7 +45,7 @@ steps:
       - run
       - deploy
       - arjun-backend
-      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-backend:$SHORT_SHA
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-backend:$BUILD_ID
       - --region=${_REGION}
       - --platform=managed
       - --allow-unauthenticated
@@ -67,7 +67,7 @@ steps:
         BACKEND_URL=$(gcloud run services describe arjun-backend --region=${_REGION} --format='value(status.url)')
         echo "Resolved backend URL: $$BACKEND_URL"
         gcloud run deploy arjun-frontend \
-          --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-frontend:$SHORT_SHA \
+          --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-frontend:$BUILD_ID \
           --region=${_REGION} \
           --platform=managed \
           --allow-unauthenticated \
@@ -76,5 +76,5 @@ steps:
           --set-env-vars="BACKEND_URL=$$BACKEND_URL"
 
 images:
-  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-backend:$SHORT_SHA
-  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-frontend:$SHORT_SHA
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-backend:$BUILD_ID
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/arjun-frontend:$BUILD_ID
