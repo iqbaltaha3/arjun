@@ -1,0 +1,21 @@
+# Local SQLite databases (too large for Git; stored in GCS bucket my-booth-agent-electoral-data)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Vite
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
