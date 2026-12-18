@@ -2,11 +2,16 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
 from app.config import settings
+
+voters_ready_event = threading.Event()
+if Path(settings.voters_db_path).exists() or not settings.gcs_bucket:
+    voters_ready_event.set()
 
 
 def _readonly_authorizer(action: int, arg1: Any, arg2: Any, db_name: Any, trigger: Any) -> int:
@@ -39,6 +44,8 @@ def get_core_conn(strict_readonly: bool = False) -> Iterator[sqlite3.Connection]
 def get_voters_conn(strict_readonly: bool = False) -> Iterator[sqlite3.Connection]:
     p = Path(settings.voters_db_path)
     if not p.exists():
+        voters_ready_event.wait(timeout=120.0)
+    if not p.exists():
         raise FileNotFoundError(f"voters.db not found at {p}")
     conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True, check_same_thread=False, timeout=10.0)
     conn.row_factory = sqlite3.Row
@@ -61,6 +68,8 @@ def get_agent_unified_conn() -> Iterator[sqlite3.Connection]:
     voters_p = Path(settings.voters_db_path)
     if not core_p.exists():
         raise FileNotFoundError(f"electoral_core.db not found at {core_p}")
+    if not voters_p.exists() and settings.gcs_bucket:
+        voters_ready_event.wait(timeout=120.0)
 
     conn = sqlite3.connect(f"file:{core_p}?mode=ro", uri=True, check_same_thread=False, timeout=10.0)
     conn.row_factory = sqlite3.Row
