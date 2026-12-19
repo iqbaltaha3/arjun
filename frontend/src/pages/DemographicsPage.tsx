@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { apiGet, toQueryParams } from "../api/client";
-import { EChartBox } from "../components/EChartCard";
+import { EChartBox, useIsCompactViewport } from "../components/EChartCard";
 import { Card, KpiCard, SimpleTable } from "../components/UiParts";
 import type { FilterOptions, GlobalFilters } from "../types";
 
@@ -48,6 +48,7 @@ export function DemographicsPage({
   const [splitGender, setSplitGender] = useState(true);
   const [data, setData] = useState<DemoResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const compact = useIsCompactViewport(640);
 
   useEffect(() => {
     if (filters.ac_no !== undefined) setSelectedAc(filters.ac_no);
@@ -78,46 +79,48 @@ export function DemographicsPage({
     const buckets = data.age_buckets;
     return {
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-      legend: { bottom: 0, textStyle: { color: "#475569" } },
-      grid: { left: 12, right: 16, top: 18, bottom: 44, containLabel: true },
-      xAxis: { type: "category", data: buckets.map((b) => b.age_group), axisLabel: { color: "#334155", fontSize: 11.5 } },
-      yAxis: { type: "value", splitLine: { lineStyle: { color: "#f1f5f9" } }, axisLabel: { color: "#64748b" } },
+      legend: { bottom: 0, textStyle: { color: "#5C4E45", fontSize: compact ? 10.5 : 12 } },
+      grid: { left: 8, right: 12, top: 18, bottom: 44, containLabel: true },
+      xAxis: { type: "category", data: buckets.map((b) => b.age_group), axisLabel: { color: "#2D201B", fontSize: compact ? 10 : 11.5 } },
+      yAxis: { type: "value", splitLine: { lineStyle: { color: "#F4ECDC" } }, axisLabel: { color: "#6E5C4F", fontSize: compact ? 10 : 11 } },
       series: splitGender
         ? [
-            { name: "Men", type: "bar", data: buckets.map((b) => b.male), itemStyle: { color: "#2563eb", borderRadius: [4, 4, 0, 0] } },
-            { name: "Women", type: "bar", data: buckets.map((b) => b.female), itemStyle: { color: "#e11d48", borderRadius: [4, 4, 0, 0] } },
+            { name: "Men", type: "bar", data: buckets.map((b) => b.male), itemStyle: { color: "#821912", borderRadius: [4, 4, 0, 0] } },
+            { name: "Women", type: "bar", data: buckets.map((b) => b.female), itemStyle: { color: "#D97706", borderRadius: [4, 4, 0, 0] } },
           ]
-        : [{ name: "Total Voters", type: "bar", data: buckets.map((b) => b.voters), itemStyle: { color: "#2563eb", borderRadius: [4, 4, 0, 0] } }],
+        : [{ name: "Total Voters", type: "bar", data: buckets.map((b) => b.voters), itemStyle: { color: "#821912", borderRadius: [4, 4, 0, 0] } }],
     };
-  }, [data, splitGender]);
+  }, [data, splitGender, compact]);
 
   const topCasteOption: EChartsOption = useMemo(() => {
     if (!data) return {};
-    const top15 = data.top_castes.slice(0, 15).reverse();
+    const top15 = data.top_castes.slice(0, compact ? 10 : 15).reverse();
     return {
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-      legend: { bottom: 0, textStyle: { color: "#475569" } },
-      grid: { left: 12, right: 32, top: 10, bottom: 40, containLabel: true },
-      xAxis: { type: "value", splitLine: { lineStyle: { color: "#f1f5f9" } }, axisLabel: { color: "#64748b" } },
-      yAxis: { type: "category", data: top15.map((c) => c.caste), axisLabel: { color: "#1e293b", fontSize: 11.5 } },
+      legend: { bottom: 0, textStyle: { color: "#5C4E45", fontSize: compact ? 10.5 : 12 } },
+      grid: { left: 8, right: compact ? 16 : 32, top: 10, bottom: 40, containLabel: true },
+      xAxis: { type: "value", splitLine: { lineStyle: { color: "#F4ECDC" } }, axisLabel: { color: "#6E5C4F", fontSize: compact ? 10 : 11 } },
+      yAxis: { type: "category", data: top15.map((c) => c.caste), axisLabel: { color: "#1F1815", fontSize: compact ? 10.5 : 11.5 } },
       series: [
-        { name: "Surname Match", type: "bar", stack: "total", data: top15.map((c) => c.direct_matches), itemStyle: { color: "#2563eb" } },
+        { name: "Surname Match", type: "bar", stack: "total", data: top15.map((c) => c.direct_matches), itemStyle: { color: "#821912" } },
         {
           name: "Family-Verified",
           type: "bar",
           stack: "total",
           data: top15.map((c) => c.family_matches),
-          itemStyle: { color: "#10b981", borderRadius: [0, 4, 4, 0] },
+          itemStyle: { color: "#D97706", borderRadius: [0, 4, 4, 0] },
         },
       ],
     };
-  }, [data]);
+  }, [data, compact]);
 
   const k = data?.kpis;
+  const selectCls =
+    "rounded-xl border border-[#E2D3B8] bg-white px-3 py-2 text-base text-[#1F1815] focus:border-[#821912] focus:outline-none sm:rounded-lg sm:px-2.5 sm:py-1.5 sm:text-xs";
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3 shadow-xs">
+    <div className="space-y-4 sm:space-y-5">
+      <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-[#E8DBC2] bg-white p-3.5 shadow-xs sm:flex sm:flex-wrap sm:items-center sm:gap-3 sm:px-5 sm:py-3">
         <select
           value={selectedAc}
           onChange={(e) => {
@@ -126,7 +129,7 @@ export function DemographicsPage({
             setSelectedAc(id);
             onSelectAc(id, hit?.ac_name);
           }}
-          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800"
+          className={`col-span-2 font-semibold sm:col-span-1 ${selectCls}`}
         >
           {acOptions.map((a) => (
             <option key={a.ac_no} value={a.ac_no}>
@@ -135,22 +138,22 @@ export function DemographicsPage({
           ))}
         </select>
 
-        <select value={religion} onChange={(e) => setReligion(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs">
+        <select value={religion} onChange={(e) => setReligion(e.target.value)} className={selectCls}>
           <option value="">All Religions</option>
           <option value="Hindu">Hindu</option>
           <option value="Muslim">Muslim</option>
           <option value="Undetermined">Other / Unmapped</option>
         </select>
 
-        <select value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs">
-          <option value="">All Social Categories</option>
+        <select value={category} onChange={(e) => setCategory(e.target.value)} className={selectCls}>
+          <option value="">All Categories</option>
           <option value="General">General</option>
           <option value="OBC">OBC</option>
           <option value="SC">SC</option>
           <option value="ST">ST</option>
         </select>
 
-        <select value={gender} onChange={(e) => setGender(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs">
+        <select value={gender} onChange={(e) => setGender(e.target.value)} className={selectCls}>
           <option value="">All Genders</option>
           <option value="Male">Men</option>
           <option value="Female">Women</option>
@@ -161,52 +164,70 @@ export function DemographicsPage({
           value={caste}
           onChange={(e) => setCaste(e.target.value)}
           placeholder="Filter caste (e.g. Yadav, Patel)"
-          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+          className={`col-span-2 sm:col-span-1 ${selectCls}`}
         />
       </div>
 
-      {loading && !k && <div className="py-12 text-center text-sm text-slate-500">Analyzing voter demographics...</div>}
+      {loading && !k && <div className="py-12 text-center text-sm text-[#6E5C4F]">Analyzing voter demographics...</div>}
 
       {k && (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
             <KpiCard label="Filtered Voters" value={k.total_voters.toLocaleString("en-IN")} sub={`Across ${k.booths_count} booths`} />
             <KpiCard
               label="Gender Split"
               value={`${k.male_voters.toLocaleString("en-IN")} M`}
-              sub={`${k.female_voters.toLocaleString("en-IN")} Female voters`}
+              sub={`${k.female_voters.toLocaleString("en-IN")} Female`}
             />
-            <KpiCard label="Average Age & Youth" value={`${k.avg_age ?? 0} yrs`} sub={`${k.youth_18_25.toLocaleString("en-IN")} voters age 18–25`} />
+            <KpiCard label="Avg Age & Youth" value={`${k.avg_age ?? 0} yrs`} sub={`${k.youth_18_25.toLocaleString("en-IN")} age 18–25`} />
             <KpiCard
-              label="Caste Identification"
+              label="Caste Mapped"
               value={`${(k.direct_caste + k.family_caste).toLocaleString("en-IN")}`}
               sub={`${k.direct_caste.toLocaleString("en-IN")} surname · ${k.family_caste.toLocaleString("en-IN")} family`}
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-2">
             <Card
               title="Voter Age Distribution"
               subtitle="First-time and youth cohorts compared against senior voters"
               rightSlot={
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#5C4E45]">
                   <input type="checkbox" checked={splitGender} onChange={(e) => setSplitGender(e.target.checked)} />
                   Split Men / Women
                 </label>
               }
             >
-              <EChartBox option={ageOption} height={340} />
+              <EChartBox option={ageOption} height={340} mobileHeight={260} />
             </Card>
 
-            <Card title="Top 15 Castes (Surname vs Family-Verified)" subtitle="Blue = direct surname match, Green = propagated via shared household">
-              <EChartBox option={topCasteOption} height={340} />
+            <Card title="Top Castes (Surname vs Family)" subtitle="Maroon = surname match, Saffron = family-verified">
+              <EChartBox option={topCasteOption} height={340} mobileHeight={290} />
             </Card>
           </div>
 
-          <Card title="Complete Caste Breakdown" subtitle="Click any caste filter above or inspect detailed counts here">
+          <Card title="Complete Caste Breakdown" subtitle="Detailed voter counts, gender split, and youth totals">
             <SimpleTable
               maxHeight={380}
               rows={data.top_castes}
+              mobileCard={(c) => (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-sm font-bold text-[#1F1815]">
+                      {String(c.caste)} <span className="text-xs font-normal text-[#6E5C4F]">({String(c.social_category)})</span>
+                    </div>
+                    <span className="rounded-lg bg-[#FDF2DF] px-2 py-0.5 text-xs font-bold text-[#821912]">
+                      {Number(c.voters || 0).toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[11px] text-[#5C4E45]">
+                    <span>Men {Number(c.male || 0).toLocaleString("en-IN")}</span>
+                    <span>Women {Number(c.female || 0).toLocaleString("en-IN")}</span>
+                    <span>Youth {Number(c.youth_18_25 || 0).toLocaleString("en-IN")}</span>
+                    <span>Avg {String(c.avg_age)}y</span>
+                  </div>
+                </div>
+              )}
               columns={[
                 { key: "caste", label: "Caste" },
                 { key: "social_category", label: "Category" },

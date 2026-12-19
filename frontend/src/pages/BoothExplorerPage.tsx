@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Search, MapPin } from "lucide-react";
 import { apiGet, toQueryParams } from "../api/client";
-import { Card, KpiCard, SimpleTable } from "../components/UiParts";
+import { Card, KpiCard, MobileSheet, SimpleTable } from "../components/UiParts";
 import type { GlobalFilters } from "../types";
 
 interface BoothRow {
@@ -78,6 +78,7 @@ export function BoothExplorerPage({ filters }: { filters: GlobalFilters }) {
   const [totalMatching, setTotalMatching] = useState(0);
   const [selected, setSelected] = useState<{ ac_no: number; part_no: number } | null>(null);
   const [detail, setDetail] = useState<BoothDetailResponse | null>(null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -126,27 +127,137 @@ export function BoothExplorerPage({ filters }: { filters: GlobalFilters }) {
     };
   }, [selected]);
 
+  const reportCardBody = detail ? (
+    <>
+      <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-[#5C4E45]">
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF4E8] px-3 py-1">
+          <MapPin className="h-3.5 w-3.5 text-[#821912]" />
+          {String(detail.booth.polling_station_address || detail.booth.town_village || detail.booth.district || "")}
+        </span>
+        {detail.booth.urban_rural && (
+          <span className="rounded-full bg-[#FDF2DF] px-3 py-1 font-semibold text-[#821912]">{detail.booth.urban_rural}</span>
+        )}
+        {detail.booth.block && <span className="rounded-full bg-[#FAF4E8] px-3 py-1">Block: {detail.booth.block}</span>}
+        {detail.booth.top_3_castes && (
+          <span className="rounded-full bg-[#FEF3C7] px-3 py-1 font-semibold text-[#92400E]">
+            Top Castes: {detail.booth.top_3_castes}
+          </span>
+        )}
+      </div>
+
+      <div className="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+        <KpiCard
+          label="Total Voters"
+          value={Number(detail.booth.total_voters || 0).toLocaleString("en-IN")}
+          sub={`${Number(detail.booth.male_voters || 0).toLocaleString("en-IN")} M · ${Number(detail.booth.female_voters || 0).toLocaleString("en-IN")} F`}
+        />
+        <KpiCard
+          label="Households"
+          value={Number(detail.booth.unique_households || 0).toLocaleString("en-IN")}
+          sub={`Avg ${detail.booth.avg_household_size} voters / home`}
+        />
+        <KpiCard
+          label="Avg Age & Youth"
+          value={`${detail.booth.avg_age} yrs`}
+          sub={`${detail.booth.youth_18_25_pct}% age 18–25`}
+        />
+        <KpiCard
+          label="Caste Coverage"
+          value={`${detail.booth.caste_coverage_pct}%`}
+          sub={`Top: ${detail.booth.dominant_caste || "N/A"}`}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div>
+          <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6E5C4F]">
+            Mohallas / Sections ({detail.sections.length})
+          </h4>
+          <SimpleTable
+            maxHeight={280}
+            rows={detail.sections.map((s) => ({
+              ...s,
+              top_castes_str: (s.top_castes || []).map((c) => `${c.caste} (${c.count})`).join(", "),
+            }))}
+            mobileCard={(s) => (
+              <div className="space-y-1 text-xs">
+                <div className="flex items-center justify-between font-bold text-[#1F1815]">
+                  <span>Sec {String(s.section_no)} · {String(s.section_name)}</span>
+                  <span className="text-[#821912]">{String(s.total_voters)} ({String(s.pct_of_booth)}%)</span>
+                </div>
+                {Boolean(s.top_castes_str) && <div className="text-[#6E5C4F]">{String(s.top_castes_str)}</div>}
+              </div>
+            )}
+            columns={[
+              { key: "section_no", label: "Sec" },
+              { key: "section_name", label: "Locality / Mohalla" },
+              { key: "total_voters", label: "Voters", align: "right" },
+              { key: "pct_of_booth", label: "Share %", align: "right", format: (v) => `${v}%` },
+              { key: "top_castes_str", label: "Top Castes" },
+            ]}
+          />
+        </div>
+
+        <div>
+          <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6E5C4F]">
+            Past Form 20 Results ({detail.form20_history.length} elections)
+          </h4>
+          {detail.form20_history.length === 0 ? (
+            <div className="rounded-xl border border-[#E8DBC2] bg-[#FAF4E8] p-6 text-center text-sm text-[#6E5C4F]">
+              No Form 20 booth records mapped for this part number.
+            </div>
+          ) : (
+            <SimpleTable
+              maxHeight={280}
+              rows={detail.form20_history}
+              mobileCard={(h) => (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="font-bold text-[#1F1815]">{String(h.year)} ({String(h.election_type)}) · {String(h.winner_party)}</div>
+                    <div className="text-[#6E5C4F]">Turnout {String(h.turnout_pct)}% · 2nd: {String(h.runner_up_party)}</div>
+                  </div>
+                  <div className="text-right font-bold text-[#821912]">
+                    {String(h.winner_pct)}%<div className="text-[11px] font-normal text-[#6E5C4F]">+{String(h.margin_votes)}</div>
+                  </div>
+                </div>
+              )}
+              columns={[
+                { key: "year", label: "Year" },
+                { key: "election_type", label: "Type" },
+                { key: "turnout_pct", label: "Turnout %", align: "right", format: (v) => `${v}%` },
+                { key: "winner_party", label: "Winner" },
+                { key: "winner_pct", label: "Win %", align: "right", format: (v) => `${v}%` },
+                { key: "runner_up_party", label: "Runner-up" },
+                { key: "margin_votes", label: "Margin", align: "right" },
+              ]}
+            />
+          )}
+        </div>
+      </div>
+    </>
+  ) : null;
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       <Card
         title="Priority Booth Finder"
-        subtitle={`Showing top ${booths.length} of ${totalMatching.toLocaleString("en-IN")} booths matching current filters. Click any row for full Booth Report Card.`}
+        subtitle={`Showing top ${booths.length} of ${totalMatching.toLocaleString("en-IN")} booths. Tap any booth for full Report Card.`}
       >
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[240px] flex-1">
-            <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+        <div className="mb-4 grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+          <div className="relative col-span-2 sm:min-w-[240px] sm:flex-1">
+            <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#7A6657] sm:top-2.5" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter by polling station name, village, or booth no..."
-              className="w-full rounded-lg border border-slate-200 py-2 pr-3 pl-9 text-sm focus:border-blue-500 focus:outline-none"
+              placeholder="Filter by polling station, village, or booth no..."
+              className="w-full rounded-xl border border-[#E2D3B8] py-2.5 pr-3 pl-9 text-base focus:border-[#821912] focus:outline-none sm:rounded-lg sm:py-2 sm:text-sm"
             />
           </div>
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+            className="rounded-xl border border-[#E2D3B8] bg-white px-3 py-2.5 text-base text-[#1F1815] sm:rounded-lg sm:py-2 sm:text-sm"
           >
             {SORT_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
@@ -157,7 +268,7 @@ export function BoothExplorerPage({ filters }: { filters: GlobalFilters }) {
           <select
             value={order}
             onChange={(e) => setOrder(e.target.value as "desc" | "asc")}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+            className="rounded-xl border border-[#E2D3B8] bg-white px-3 py-2.5 text-base text-[#1F1815] sm:rounded-lg sm:py-2 sm:text-sm"
           >
             <option value="desc">Highest First</option>
             <option value="asc">Lowest First</option>
@@ -165,12 +276,36 @@ export function BoothExplorerPage({ filters }: { filters: GlobalFilters }) {
         </div>
 
         {loading && booths.length === 0 ? (
-          <div className="py-10 text-center text-sm text-slate-500">Searching booths...</div>
+          <div className="py-10 text-center text-sm text-[#6E5C4F]">Searching booths...</div>
         ) : (
           <SimpleTable
             rows={booths}
             maxHeight={340}
-            onRowClick={(r) => setSelected({ ac_no: Number(r.ac_no), part_no: Number(r.part_no) })}
+            onRowClick={(r) => {
+              setSelected({ ac_no: Number(r.ac_no), part_no: Number(r.part_no) });
+              if (window.innerWidth < 1024) setMobileDetailOpen(true);
+            }}
+            mobileCard={(r) => (
+              <div className="space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#821912]">
+                      AC {String(r.ac_no)} · {String(r.ac_name)} · Booth #{String(r.part_no)}
+                    </div>
+                    <div className="line-clamp-2 text-sm font-bold text-[#1F1815]">{String(r.polling_station_name)}</div>
+                  </div>
+                  <span className="shrink-0 rounded-lg bg-[#FDF2DF] px-2 py-0.5 text-xs font-bold text-[#821912]">
+                    {Number(r.total_voters || 0).toLocaleString("en-IN")}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[11px] text-[#5C4E45]">
+                  <span className="rounded bg-[#FAF4E8] px-2 py-0.5 font-semibold">Top: {String(r.dominant_caste || "N/A")}</span>
+                  <span className="rounded bg-[#FAF4E8] px-2 py-0.5">OBC {String(r.obc_pct ?? 0)}%</span>
+                  <span className="rounded bg-[#FAF4E8] px-2 py-0.5">Muslim {String(r.muslim_pct ?? 0)}%</span>
+                  <span className="rounded bg-[#FAF4E8] px-2 py-0.5">SC {String(r.sc_pct ?? 0)}%</span>
+                </div>
+              </div>
+            )}
             columns={[
               { key: "ac_no", label: "AC", format: (v, r) => `${v} · ${r.ac_name}` },
               { key: "part_no", label: "Booth #", align: "right" },
@@ -188,96 +323,25 @@ export function BoothExplorerPage({ filters }: { filters: GlobalFilters }) {
       </Card>
 
       {detail && (
-        <Card
-          title={`Booth Report Card — AC ${detail.booth.ac_no} (${detail.booth.ac_name}) · Booth #${detail.booth.part_no}`}
+        <div className="hidden lg:block">
+          <Card
+            title={`Booth Report Card — AC ${detail.booth.ac_no} (${detail.booth.ac_name}) · Booth #${detail.booth.part_no}`}
+            subtitle={detail.booth.polling_station_name}
+          >
+            {reportCardBody}
+          </Card>
+        </div>
+      )}
+
+      {detail && (
+        <MobileSheet
+          open={mobileDetailOpen}
+          onClose={() => setMobileDetailOpen(false)}
+          title={`AC ${detail.booth.ac_no} · Booth #${detail.booth.part_no}`}
           subtitle={detail.booth.polling_station_name}
         >
-          <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1">
-              <MapPin className="h-3.5 w-3.5 text-blue-600" />
-              {String(detail.booth.polling_station_address || detail.booth.town_village || detail.booth.district || "")}
-            </span>
-            {detail.booth.urban_rural && (
-              <span className="rounded-full bg-blue-50 px-3 py-1 font-medium text-blue-700">{detail.booth.urban_rural}</span>
-            )}
-            {detail.booth.block && <span className="rounded-full bg-slate-100 px-3 py-1">Block: {detail.booth.block}</span>}
-            {detail.booth.top_3_castes && (
-              <span className="rounded-full bg-violet-50 px-3 py-1 font-medium text-violet-700">
-                Top Castes: {detail.booth.top_3_castes}
-              </span>
-            )}
-          </div>
-
-          <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <KpiCard
-              label="Total Voters"
-              value={Number(detail.booth.total_voters || 0).toLocaleString("en-IN")}
-              sub={`${Number(detail.booth.male_voters || 0).toLocaleString("en-IN")} M · ${Number(detail.booth.female_voters || 0).toLocaleString("en-IN")} F`}
-            />
-            <KpiCard
-              label="Households"
-              value={Number(detail.booth.unique_households || 0).toLocaleString("en-IN")}
-              sub={`Avg ${detail.booth.avg_household_size} voters / home`}
-            />
-            <KpiCard
-              label="Avg Age & Youth"
-              value={`${detail.booth.avg_age} yrs`}
-              sub={`${detail.booth.youth_18_25_pct}% age 18–25`}
-            />
-            <KpiCard
-              label="Caste Coverage"
-              value={`${detail.booth.caste_coverage_pct}%`}
-              sub={`Top: ${detail.booth.dominant_caste || "N/A"}`}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <div>
-              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                Mohallas / Sections Inside Booth ({detail.sections.length})
-              </h4>
-              <SimpleTable
-                maxHeight={280}
-                rows={detail.sections.map((s) => ({
-                  ...s,
-                  top_castes_str: (s.top_castes || []).map((c) => `${c.caste} (${c.count})`).join(", "),
-                }))}
-                columns={[
-                  { key: "section_no", label: "Sec" },
-                  { key: "section_name", label: "Locality / Mohalla" },
-                  { key: "total_voters", label: "Voters", align: "right" },
-                  { key: "pct_of_booth", label: "Share %", align: "right", format: (v) => `${v}%` },
-                  { key: "top_castes_str", label: "Top Castes" },
-                ]}
-              />
-            </div>
-
-            <div>
-              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                Past Form 20 Results at This Booth ({detail.form20_history.length} elections)
-              </h4>
-              {detail.form20_history.length === 0 ? (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
-                  No Form 20 booth records mapped for this part number.
-                </div>
-              ) : (
-                <SimpleTable
-                  maxHeight={280}
-                  rows={detail.form20_history}
-                  columns={[
-                    { key: "year", label: "Year" },
-                    { key: "election_type", label: "Type" },
-                    { key: "turnout_pct", label: "Turnout %", align: "right", format: (v) => `${v}%` },
-                    { key: "winner_party", label: "Winner" },
-                    { key: "winner_pct", label: "Win %", align: "right", format: (v) => `${v}%` },
-                    { key: "runner_up_party", label: "Runner-up" },
-                    { key: "margin_votes", label: "Margin", align: "right" },
-                  ]}
-                />
-              )}
-            </div>
-          </div>
-        </Card>
+          {reportCardBody}
+        </MobileSheet>
       )}
     </div>
   );

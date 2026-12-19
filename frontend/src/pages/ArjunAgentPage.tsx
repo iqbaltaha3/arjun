@@ -86,33 +86,36 @@ export function ArjunAgentPage({
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="mx-auto max-w-5xl space-y-4 sm:space-y-5">
       <Card
         title="Arjun — Autonomous Electoral & Web Intelligence"
         subtitle={`Active scope: ${scopeSummary}`}
         rightSlot={
-          <div className="flex items-center gap-2">
-            <div className="flex rounded-lg border border-slate-200 p-0.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-xl border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 text-xs">
               <button
+                type="button"
                 onClick={() => setModelMode("fast")}
-                className={`rounded-md px-2.5 py-1 font-medium ${modelMode === "fast" ? "bg-blue-600 text-white" : "text-slate-600"}`}
+                className={`min-h-[32px] rounded-lg px-3 py-1 font-semibold ${modelMode === "fast" ? "bg-[#821912] text-white" : "text-[#5C4E45]"}`}
               >
                 Fast
               </button>
               <button
+                type="button"
                 onClick={() => setModelMode("deep")}
-                className={`rounded-md px-2.5 py-1 font-medium ${modelMode === "deep" ? "bg-blue-600 text-white" : "text-slate-600"}`}
+                className={`min-h-[32px] rounded-lg px-3 py-1 font-semibold ${modelMode === "deep" ? "bg-[#821912] text-white" : "text-[#5C4E45]"}`}
               >
                 Deep Analysis
               </button>
             </div>
             {turns.length > 0 && (
               <button
+                type="button"
                 onClick={() => {
                   setTurns([]);
                   setThreadId(undefined);
                 }}
-                className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                className="min-h-[34px] rounded-xl border border-[#E2D3B8] px-3 py-1 text-xs font-semibold text-[#5C4E45] hover:bg-[#FAF4E8]"
               >
                 New Chat
               </button>
@@ -121,17 +124,18 @@ export function ArjunAgentPage({
         }
       >
         {turns.length === 0 ? (
-          <div className="py-4">
-            <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+          <div className="py-2 sm:py-4">
+            <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#821912]">
+              <Sparkles className="h-3.5 w-3.5 text-[#D97706]" />
               Try an example question
             </div>
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
               {STARTER_PROMPTS.map((p) => (
                 <button
                   key={p}
+                  type="button"
                   onClick={() => askArjun(p)}
-                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-left text-[13px] leading-snug text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/50"
+                  className="min-h-[48px] rounded-xl border border-[#E8DBC2] bg-[#FAF4E8]/70 p-3.5 text-left text-[13px] leading-snug text-[#2D201B] transition hover:border-[#821912] hover:bg-[#FDF2DF]"
                 >
                   {p}
                 </button>
@@ -139,21 +143,21 @@ export function ArjunAgentPage({
             </div>
           </div>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-4 sm:space-y-5">
             {turns.map((turn, idx) => (
               <div key={idx} className={turn.role === "user" ? "flex justify-end" : ""}>
                 {turn.role === "user" ? (
-                  <div className="max-w-2xl rounded-2xl bg-slate-900 px-4 py-2.5 text-sm text-white">{turn.text}</div>
+                  <div className="max-w-[90%] rounded-2xl bg-[#1F1815] px-4 py-2.5 text-sm text-white sm:max-w-2xl">{turn.text}</div>
                 ) : (
-                  <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/40 p-4 sm:p-5">
-                    <div className="whitespace-pre-wrap text-[14px] leading-relaxed text-slate-800">{turn.text}</div>
+                  <div className="space-y-4 rounded-2xl border border-[#E8DBC2] bg-[#FFFDF8] p-3.5 sm:p-5">
+                    <div className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#1F1815]">{turn.text}</div>
 
                     {turn.result?.charts && turn.result.charts.length > 0 && (
                       <div className="grid grid-cols-1 gap-4">
                         {turn.result.charts.map((c, ci) => (
-                          <div key={ci} className="rounded-xl border border-slate-200 bg-white p-4">
-                            <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">{c.title}</div>
-                            <EChartBox option={buildAgentChartOption(c)} height={310} />
+                          <div key={ci} className="rounded-xl border border-[#E8DBC2] bg-white p-3 sm:p-4">
+                            <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#6E5C4F]">{c.title}</div>
+                            <EChartBox option={buildAgentChartOption(c)} height={310} mobileHeight={260} />
                           </div>
                         ))}
                       </div>
@@ -162,8 +166,8 @@ export function ArjunAgentPage({
                     {turn.result?.tables && turn.result.tables.length > 0 && (
                       <div className="space-y-3">
                         {turn.result.tables.map((tb, ti) => (
-                          <div key={ti} className="rounded-xl border border-slate-200 bg-white p-3">
-                            <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">{tb.title}</div>
+                          <div key={ti} className="rounded-xl border border-[#E8DBC2] bg-white p-3">
+                            <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#6E5C4F]">{tb.title}</div>
                             <SimpleTable
                               maxHeight={300}
                               rows={tb.rows}
@@ -179,19 +183,21 @@ export function ArjunAgentPage({
                         {turn.result?.exports?.map((ex, ei) => (
                           <button
                             key={ei}
+                            type="button"
                             onClick={() => downloadCsv(ex.filename, ex.csv_text)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#E2D3B8] bg-white px-3 py-1.5 text-xs font-semibold text-[#2D201B] hover:bg-[#FAF4E8]"
                           >
                             <Download className="h-3.5 w-3.5" /> {ex.label} ({ex.row_count} rows)
                           </button>
                         ))}
                         {turn.result?.filters && (
                           <button
+                            type="button"
                             onClick={() => {
                               onApplyAgentFilters(turn.result!.filters!);
                               onNavigate(turn.result!.filters!.target_view || "overview");
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#821912] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#6A130D]"
                           >
                             Open in Dashboard <ArrowRight className="h-3.5 w-3.5" />
                           </button>
@@ -200,8 +206,8 @@ export function ArjunAgentPage({
                     )}
 
                     {turn.result?.sources && turn.result.sources.length > 0 && (
-                      <div className="border-t border-slate-200 pt-3">
-                        <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Sources Consulted</div>
+                      <div className="border-t border-[#EFE5D1] pt-3">
+                        <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6E5C4F]">Sources Consulted</div>
                         <div className="flex flex-wrap gap-2">
                           {turn.result.sources.map((s, si) => (
                             <a
@@ -209,7 +215,7 @@ export function ArjunAgentPage({
                               href={s.url}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs text-blue-700 hover:bg-blue-50"
+                              className="inline-flex items-center gap-1 rounded-full border border-[#E2D3B8] bg-white px-2.5 py-1 text-xs text-[#821912] hover:bg-[#FDF2DF]"
                             >
                               {s.title || s.url} <ExternalLink className="h-3 w-3" />
                             </a>
@@ -225,7 +231,7 @@ export function ArjunAgentPage({
         )}
 
         {busy && (
-          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-sm text-blue-800">
+          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-[#ECCD92] bg-[#FDF6E7] px-4 py-3 text-sm text-[#821912]">
             <Loader2 className="h-4 w-4 animate-spin" />
             <span>{statusMsg || "Arjun is analyzing..."}</span>
           </div>
@@ -238,19 +244,19 @@ export function ArjunAgentPage({
             e.preventDefault();
             askArjun(input);
           }}
-          className="mt-5 flex gap-2.5"
+          className="mt-4 flex flex-col gap-2 sm:mt-5 sm:flex-row sm:gap-2.5"
         >
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Arjun about booths, castes, Form 20 swings, households, or live political context..."
-            className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
+            placeholder="Ask Arjun about booths, castes, Form 20 swings, or news..."
+            className="min-h-[44px] flex-1 rounded-xl border border-[#D8C7A8] px-3.5 py-2.5 text-base focus:border-[#821912] focus:outline-none sm:text-sm"
           />
           <button
             type="submit"
             disabled={busy || !input.trim()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#821912] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#6A130D] disabled:cursor-not-allowed disabled:opacity-50"
           >
             Ask Arjun <Send className="h-4 w-4" />
           </button>
