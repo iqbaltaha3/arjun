@@ -10,10 +10,25 @@ from app.db import get_core_conn, rows_to_dicts
 router = APIRouter(prefix="/api", tags=["overview"])
 
 
+def parse_ac_list(ac_no: int | None = None, ac_nos: str | None = None) -> list[int]:
+    ids: list[int] = []
+    if ac_nos:
+        for tok in ac_nos.split(","):
+            tok = tok.strip()
+            if tok.isdigit():
+                val = int(tok)
+                if val not in ids:
+                    ids.append(val)
+    if ac_no is not None and ac_no not in ids:
+        ids.append(ac_no)
+    return ids
+
+
 def build_booth_where(
     district: str | None = None,
     pc_name: str | None = None,
     ac_no: int | None = None,
+    ac_nos: str | None = None,
     tehsil: str | None = None,
     urban_rural: str | None = None,
     block: str | None = None,
@@ -30,9 +45,14 @@ def build_booth_where(
     if pc_name:
         clauses.append("pc_name = ?")
         params.append(pc_name)
-    if ac_no is not None:
+    ac_list = parse_ac_list(ac_no, ac_nos)
+    if len(ac_list) == 1:
         clauses.append("ac_no = ?")
-        params.append(ac_no)
+        params.append(ac_list[0])
+    elif ac_list:
+        ph = ",".join("?" * len(ac_list))
+        clauses.append(f"ac_no IN ({ph})")
+        params.extend(ac_list)
     if tehsil:
         clauses.append("tehsil = ?")
         params.append(tehsil)
@@ -65,6 +85,7 @@ def get_filter_options(
     district: str | None = None,
     pc_name: str | None = None,
     ac_no: int | None = None,
+    ac_nos: str | None = None,
     tehsil: str | None = None,
     urban_rural: str | None = None,
     block: str | None = None,
@@ -80,13 +101,14 @@ def get_filter_options(
                 p2,
             ).fetchall()
         )
-        w3, p3 = build_booth_where(district=district, pc_name=pc_name, ac_no=ac_no, tehsil=tehsil, urban_rural=urban_rural, block=block)
-        tehsils = [r[0] for r in conn.execute(f"SELECT DISTINCT tehsil FROM booths {w2} ORDER BY 1", p2).fetchall() if r[0]]
+        w3, p3 = build_booth_where(district=district, pc_name=pc_name, ac_no=ac_no, ac_nos=ac_nos, tehsil=tehsil, urban_rural=urban_rural, block=block)
+        tehsils = [r[0] for r in conn.execute(f"SELECT DISTINCT tehsil FROM booths {w3} ORDER BY 1", p3).fetchall() if r[0]]
         blocks = [r[0] for r in conn.execute(f"SELECT DISTINCT block FROM booths {w3} ORDER BY 1", p3).fetchall() if r[0]]
         wards = [r[0] for r in conn.execute(f"SELECT DISTINCT ward FROM booths {w3} ORDER BY 1", p3).fetchall() if r[0]]
         panchayats = [r[0] for r in conn.execute(f"SELECT DISTINCT panchayat FROM booths {w3} ORDER BY 1", p3).fetchall() if r[0]]
+        ac_list = parse_ac_list(ac_no, ac_nos)
         booths = []
-        if ac_no is not None:
+        if len(ac_list) == 1:
             booths = rows_to_dicts(
                 conn.execute(
                     f"SELECT part_no, polling_station_name FROM booths {w3} ORDER BY part_no",
@@ -110,6 +132,7 @@ def get_overview(
     district: str | None = None,
     pc_name: str | None = None,
     ac_no: int | None = None,
+    ac_nos: str | None = None,
     tehsil: str | None = None,
     urban_rural: str | None = None,
     block: str | None = None,
@@ -117,7 +140,7 @@ def get_overview(
     group_by: str = Query("ac", pattern="^(ac|pc|district|tehsil|block)$"),
 ) -> dict[str, Any]:
     where_sql, params = build_booth_where(
-        district=district, pc_name=pc_name, ac_no=ac_no, tehsil=tehsil, urban_rural=urban_rural, block=block, ward=ward
+        district=district, pc_name=pc_name, ac_no=ac_no, ac_nos=ac_nos, tehsil=tehsil, urban_rural=urban_rural, block=block, ward=ward
     )
     grp_map = {
         "ac": ("ac_no, ac_name, ac_reservation, district, pc_name", "total_voters DESC"),
@@ -185,6 +208,7 @@ def list_booths(
     district: str | None = None,
     pc_name: str | None = None,
     ac_no: int | None = None,
+    ac_nos: str | None = None,
     tehsil: str | None = None,
     urban_rural: str | None = None,
     block: str | None = None,
@@ -200,7 +224,7 @@ def list_booths(
     }
     s_col = sort_by if sort_by in allowed_sort else "total_voters"
     where_sql, params = build_booth_where(
-        district=district, pc_name=pc_name, ac_no=ac_no, tehsil=tehsil, urban_rural=urban_rural, block=block, ward=ward, search=search
+        district=district, pc_name=pc_name, ac_no=ac_no, ac_nos=ac_nos, tehsil=tehsil, urban_rural=urban_rural, block=block, ward=ward, search=search
     )
     with get_core_conn() as conn:
         total = conn.execute(f"SELECT COUNT(*) FROM booths {where_sql}", params).fetchone()[0]

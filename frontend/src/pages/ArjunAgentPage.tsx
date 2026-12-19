@@ -36,13 +36,15 @@ export function ArjunAgentPage({
   const [errMsg, setErrMsg] = useState("");
 
   const scopeSummary =
-    filters.ac_no !== undefined
-      ? `AC ${filters.ac_no}${filters.ac_name ? ` (${filters.ac_name})` : ""}`
-      : filters.district
-        ? `District: ${filters.district}`
-        : filters.pc_name
-          ? `Lok Sabha: ${filters.pc_name}`
-          : "All 23 Constituencies (7.59M Voters & Form 20)";
+    filters.ac_nos && filters.ac_nos.length > 1
+      ? `Selected Constituencies (${filters.ac_nos.length}): AC ${filters.ac_nos.join(", ")}`
+      : filters.ac_no !== undefined
+        ? `AC ${filters.ac_no}${filters.ac_name ? ` (${filters.ac_name})` : ""}`
+        : filters.district
+          ? `District: ${filters.district}`
+          : filters.pc_name
+            ? `Lok Sabha: ${filters.pc_name}`
+            : "All 40 Prayaganchal Constituencies (Voters & Form 20)";
 
   const askArjun = async (questionText: string) => {
     const q = questionText.trim();

@@ -49,10 +49,11 @@ export function FamiliesPage({
   }, [filters.ac_no, acOptions, selectedAc]);
 
   useEffect(() => {
-    if (!selectedAc) return;
+    const activeNos = filters.ac_nos && filters.ac_nos.length > 0 ? filters.ac_nos : [selectedAc];
+    if (activeNos.length === 0 || !activeNos[0]) return;
     setLoading(true);
     const qs = toQueryParams(
-      { ac_no: selectedAc, part_no: filters.part_no },
+      { ac_nos: activeNos, part_no: filters.part_no },
       { min_size: minSize, max_size: maxSize, composition: composition || undefined, limit: 150 },
     );
     apiGet<FamiliesResponse>(`/api/voters/families${qs}`)
@@ -66,7 +67,7 @@ export function FamiliesPage({
       })
       .catch(() => setData(null))
       .finally(() => setLoading(false));
-  }, [selectedAc, filters.part_no, minSize, maxSize, composition]);
+  }, [selectedAc, filters.ac_nos, filters.part_no, minSize, maxSize, composition]);
 
   useEffect(() => {
     if (!activeHouse) return;

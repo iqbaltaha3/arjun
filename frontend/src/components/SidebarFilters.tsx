@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
-import { RotateCcw, ChevronDown, ChevronRight } from "lucide-react";
+import { RotateCcw, ChevronDown, ChevronRight, MapPin, X } from "lucide-react";
 import { apiGet, toQueryParams } from "../api/client";
 import type { FilterOptions, GlobalFilters } from "../types";
 
 export function SidebarFilters({
   filters,
   onChange,
+  onOpenMap,
 }: {
   filters: GlobalFilters;
   onChange: (next: GlobalFilters) => void;
+  onOpenMap?: () => void;
 }) {
   const [opts, setOpts] = useState<FilterOptions>({
     districts: [],
@@ -27,6 +29,7 @@ export function SidebarFilters({
       district: filters.district,
       pc_name: filters.pc_name,
       ac_no: filters.ac_no,
+      ac_nos: filters.ac_nos,
       tehsil: filters.tehsil,
       urban_rural: filters.urban_rural,
       block: filters.block,
@@ -34,7 +37,7 @@ export function SidebarFilters({
     apiGet<FilterOptions>(`/api/filters/options${qs}`)
       .then(setOpts)
       .catch(() => {});
-  }, [filters.district, filters.pc_name, filters.ac_no, filters.tehsil, filters.urban_rural, filters.block]);
+  }, [filters.district, filters.pc_name, filters.ac_no, filters.ac_nos, filters.tehsil, filters.urban_rural, filters.block]);
 
   const selectCls =
     "mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-800 shadow-2xs focus:border-blue-500 focus:outline-none";
@@ -52,6 +55,40 @@ export function SidebarFilters({
       </div>
 
       <div className="space-y-3">
+        {filters.ac_nos && filters.ac_nos.length > 0 && (
+          <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-2.5">
+            <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-blue-900">
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="h-3 w-3" /> Map Selection ({filters.ac_nos.length})
+              </span>
+              {onOpenMap && (
+                <button onClick={onOpenMap} className="font-semibold text-blue-700 hover:underline">
+                  Edit on Map
+                </button>
+              )}
+            </div>
+            <div className="flex max-h-24 flex-wrap gap-1 overflow-auto">
+              {filters.ac_nos.map((id) => {
+                const hit = opts.acs.find((a) => a.ac_no === id);
+                return (
+                  <span key={id} className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 shadow-2xs">
+                    {id} {hit ? `· ${hit.ac_name}` : ""}
+                    <button
+                      onClick={() => {
+                        const next = (filters.ac_nos || []).filter((x) => x !== id);
+                        onChange({ ...filters, ac_nos: next.length ? next : undefined, ac_no: next.length === 1 ? next[0] : undefined, part_no: undefined });
+                      }}
+                      className="text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div>
           <label className="text-xs font-medium text-slate-600">District</label>
           <select
@@ -59,7 +96,7 @@ export function SidebarFilters({
             value={filters.district || ""}
             onChange={(e) => onChange({ district: e.target.value || undefined })}
           >
-            <option value="">All Districts (4)</option>
+            <option value="">All Districts ({opts.districts.length || 6})</option>
             {opts.districts.map((d) => (
               <option key={d} value={d}>
                 {d}

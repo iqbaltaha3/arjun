@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.db import voters_ready_event
-from app.routers import agent, elections, overview, voters
+from app.routers import agent, elections, maps, overview, voters
 
 logger = logging.getLogger("arjun.api")
 
@@ -75,6 +75,7 @@ app.add_middleware(
 app.include_router(overview.router)
 app.include_router(elections.router)
 app.include_router(voters.router)
+app.include_router(maps.router)
 app.include_router(agent.router)
 
 

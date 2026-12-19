@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BarChart3, Bot, Building2, Home, Search, Users, Vote } from "lucide-react";
+import { BarChart3, Bot, Building2, Home, Map as MapIcon, Search, Users, Vote } from "lucide-react";
 import { apiGet } from "./api/client";
 import { SidebarFilters } from "./components/SidebarFilters";
 import { ArjunAgentPage } from "./pages/ArjunAgentPage";
@@ -8,10 +8,12 @@ import { DemographicsPage } from "./pages/DemographicsPage";
 import { ElectionHistoryPage } from "./pages/ElectionHistoryPage";
 import { FamiliesPage } from "./pages/FamiliesPage";
 import { OverviewPage } from "./pages/OverviewPage";
+import { PrayaganchalMapPage } from "./pages/PrayaganchalMapPage";
 import { VoterFinderPage } from "./pages/VoterFinderPage";
 import type { FilterOptions, GlobalFilters, ViewKey } from "./types";
 
 const TABS: { key: ViewKey; label: string; icon: typeof BarChart3 }[] = [
+  { key: "map", label: "Prayaganchal Map", icon: MapIcon },
   { key: "overview", label: "Overview", icon: BarChart3 },
   { key: "booths", label: "Booths", icon: Building2 },
   { key: "elections", label: "Form 20 Elections", icon: Vote },
@@ -22,7 +24,7 @@ const TABS: { key: ViewKey; label: string; icon: typeof BarChart3 }[] = [
 ];
 
 export default function App() {
-  const [view, setView] = useState<ViewKey>("overview");
+  const [view, setView] = useState<ViewKey>("map");
   const [filters, setFilters] = useState<GlobalFilters>({});
   const [acOptions, setAcOptions] = useState<FilterOptions["acs"]>([]);
 
@@ -37,10 +39,25 @@ export default function App() {
     setFilters((prev) => ({
       ...prev,
       ac_no: acNo,
+      ac_nos: [acNo],
       ac_name: acName || hit?.ac_name,
       part_no: undefined,
     }));
   };
+
+  const handleEnterAnalysis = (acNos: number[], targetView: ViewKey = "overview") => {
+    if (acNos.length === 1) {
+      const hit = acOptions.find((a) => a.ac_no === acNos[0]);
+      setFilters({ ac_no: acNos[0], ac_nos: [acNos[0]], ac_name: hit?.ac_name });
+    } else if (acNos.length > 1) {
+      setFilters({ ac_nos: acNos });
+    } else {
+      setFilters({});
+    }
+    setView(targetView);
+  };
+
+  const initialMapAcs = filters.ac_nos && filters.ac_nos.length > 0 ? filters.ac_nos : filters.ac_no !== undefined ? [filters.ac_no] : [];
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -49,8 +66,8 @@ export default function App() {
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 font-bold text-white shadow-xs">A</div>
             <div>
-              <h1 className="text-[16px] font-bold tracking-tight text-slate-900">Arjun Booth Agent</h1>
-              <p className="text-xs text-slate-500">Electoral Rolls, Form 20 Results & AI Intelligence</p>
+              <h1 className="text-[16px] font-bold tracking-tight text-slate-900">Arjun · Prayaganchal Intelligence</h1>
+              <p className="text-xs text-slate-500">40 Constituencies · Electoral Rolls, Form 20 Results &amp; AI</p>
             </div>
           </div>
 
@@ -76,9 +93,10 @@ export default function App() {
       </header>
 
       <div className="mx-auto flex max-w-[1600px] flex-col lg:flex-row">
-        <SidebarFilters filters={filters} onChange={setFilters} />
+        {view !== "map" && <SidebarFilters filters={filters} onChange={setFilters} onOpenMap={() => setView("map")} />}
 
         <main className="min-w-0 flex-1 p-5 sm:p-6">
+          {view === "map" && <PrayaganchalMapPage initialSelectedAcs={initialMapAcs} onEnterAnalysis={handleEnterAnalysis} />}
           {view === "overview" && <OverviewPage filters={filters} onSelectAc={handleSelectAc} />}
           {view === "booths" && <BoothExplorerPage filters={filters} />}
           {view === "elections" && <ElectionHistoryPage filters={filters} acOptions={acOptions} onSelectAc={handleSelectAc} />}
@@ -94,6 +112,7 @@ export default function App() {
                   ...prev,
                   district: f.district || undefined,
                   ac_no: f.ac_no ?? undefined,
+                  ac_nos: f.ac_no ? [f.ac_no] : undefined,
                   ac_name: f.ac_no ? acOptions.find((a) => a.ac_no === f.ac_no)?.ac_name : undefined,
                 }));
               }}

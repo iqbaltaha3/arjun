@@ -45,7 +45,7 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
   const runSearch = () => {
     setLoading(true);
     const qs = toQueryParams(
-      { ac_no: filters.ac_no, part_no: filters.part_no },
+      { ac_no: filters.ac_no, ac_nos: filters.ac_nos, part_no: filters.part_no },
       {
         q: query.trim() || undefined,
         field,
@@ -67,7 +67,7 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
 
   useEffect(() => {
     runSearch();
-  }, [filters.ac_no, filters.part_no]);
+  }, [filters.ac_no, filters.ac_nos, filters.part_no]);
 
   useEffect(() => {
     if (!activeVoter || !activeVoter.house_key) {
@@ -84,7 +84,7 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
   const exportUrl = (pannaSorted: boolean) => {
     const base = (import.meta.env.VITE_API_BASE_URL as string | undefined) || "";
     const qs = toQueryParams(
-      { ac_no: filters.ac_no, part_no: filters.part_no },
+      { ac_no: filters.ac_no, ac_nos: filters.ac_nos, part_no: filters.part_no },
       {
         religion: religion || undefined,
         social_category: category || undefined,
@@ -99,7 +99,7 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
   return (
     <div className="space-y-5">
       <Card
-        title="Search Across 7.59 Million Registered Voters"
+        title="Search Across Prayaganchal Registered Voters"
         subtitle="Instant lookup by Voter ID (EPIC), voter name, guardian name, house number, or serial number"
         rightSlot={
           <div className="flex flex-wrap gap-2">

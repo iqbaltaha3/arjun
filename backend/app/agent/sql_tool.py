@@ -14,7 +14,7 @@ from app.db import get_agent_unified_conn, rows_to_dicts
 
 SCHEMA_SUMMARY = """
 SQLite Databases Attached (ALL READ-ONLY):
-1) `main` (`electoral_core.db` — fast, 9,541 booths & 129 Form 20 elections):
+1) `main` (`electoral_core.db` — fast, Prayaganchal region: 40 ACs across Prayagraj, Pratapgarh, Kaushambi, Bhadohi, Fatehpur & Jaunpur):
    - `constituencies` (ac_no PK, ac_name, ac_reservation, pc_no, pc_name, district, booths_count, total_voters, male_voters, female_voters, youth_18_25, hindu_voters, muslim_voters, general_voters, obc_voters, sc_voters, st_voters, female_ratio_pct, females_per_1000m, youth_pct, muslim_pct, obc_pct, sc_pct, general_pct, caste_coverage_pct)
    - `booths` (ac_no, ac_name, pc_name, district, part_no, polling_station_name, polling_station_address, town_village, ward, block, tehsil, panchayat, pin_code, urban_rural, total_voters, male_voters, female_voters, female_ratio_pct, females_per_1000m, unique_households, avg_household_size, avg_age, age_18_25, age_26_40, age_41_60, age_60_plus, youth_18_25_pct, senior_60_plus_pct, hindu_voters, muslim_voters, hindu_pct, muslim_pct, general_voters, obc_voters, sc_voters, st_voters, caste_identified_voters, caste_coverage_pct, general_pct, obc_pct, sc_pct, st_pct, dominant_caste, top_3_castes, enp_index, top_3_caste_pct)
    - `form20_elections` (ac_no, ac_name, year, election_type ['VS'|'LS'], booths_extracted, electors_in_roll, total_turnout, turnout_pct, evm_nota_votes, grand_valid_plus_nota, winner_name, winner_party, winner_votes, winner_pct, runner_up_name, runner_up_party, runner_up_votes, margin_votes, margin_pct)
@@ -23,7 +23,7 @@ SQLite Databases Attached (ALL READ-ONLY):
    - `booth_sections` (ac_no, part_no, section_no, section_name, total_voters, pct_of_booth, male, female, avg_age, hindu, muslim, valid_households, top_castes_json)
    - `caste_lookup` (surname_hi, caste_hi, category)
 
-2) `vdb` (`voters.db` — 7,593,903 electors across all 23 ACs):
+2) `vdb` (`voters.db` — full voter rolls across all 40 Prayaganchal ACs):
    - `vdb.voters` (id, ac_no, ac_name, district, pc_name, part_no, serial_no, page_no, epic_id, name, relation_type, relative_name, house_no, house_key, house_size, age, gender, status, caste, social_category, caste_source ['direct_lookup'|'household_propagated'|'undetermined'], religion, section_no, section_name, tehsil, block, panchayat, town_village, pin_code, polling_station_name)
    - `vdb.voters_fts` (FTS5 index on name, relative_name — ALWAYS JOIN `vdb.voters v ON v.id = vdb.voters_fts.rowid` when searching voter names!)
 """

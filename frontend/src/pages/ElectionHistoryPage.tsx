@@ -105,11 +105,14 @@ export function ElectionHistoryPage({
   }, [filters.ac_no, acOptions, selectedAc]);
 
   useEffect(() => {
-    const qs = toQueryParams({ district: filters.district, pc_name: filters.pc_name, ac_no: filters.ac_no }, { election_type: elecType });
+    const qs = toQueryParams(
+      { district: filters.district, pc_name: filters.pc_name, ac_no: filters.ac_no, ac_nos: filters.ac_nos },
+      { election_type: elecType },
+    );
     apiGet<{ constituencies: ScorecardRow[] }>(`/api/elections/scorecard${qs}`)
       .then((res) => setScorecard(res.constituencies))
       .catch(() => setScorecard([]));
-  }, [filters.district, filters.pc_name, filters.ac_no, elecType]);
+  }, [filters.district, filters.pc_name, filters.ac_no, filters.ac_nos, elecType]);
 
   useEffect(() => {
     if (!selectedAc) return;

@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query
 
 from app.db import get_core_conn, rows_to_dicts
+from app.routers.overview import parse_ac_list
 
 router = APIRouter(prefix="/api/elections", tags=["elections"])
 
@@ -15,6 +16,7 @@ def get_multi_ac_scorecard(
     district: str | None = None,
     pc_name: str | None = None,
     ac_no: int | None = None,
+    ac_nos: str | None = None,
     election_type: str = Query("VS", pattern="^(VS|LS)$"),
 ) -> dict[str, Any]:
     with get_core_conn() as conn:
@@ -26,9 +28,14 @@ def get_multi_ac_scorecard(
         if pc_name:
             where_parts.append("c.pc_name = ?")
             params.append(pc_name)
-        if ac_no is not None:
+        ac_list = parse_ac_list(ac_no, ac_nos)
+        if len(ac_list) == 1:
             where_parts.append("fe.ac_no = ?")
-            params.append(ac_no)
+            params.append(ac_list[0])
+        elif ac_list:
+            ph = ",".join("?" * len(ac_list))
+            where_parts.append(f"fe.ac_no IN ({ph})")
+            params.extend(ac_list)
 
         w_sql = " AND ".join(where_parts)
         rows = rows_to_dicts(

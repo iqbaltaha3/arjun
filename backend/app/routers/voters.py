@@ -7,12 +7,14 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from app.db import get_voters_conn, rows_to_dicts
+from app.routers.overview import parse_ac_list
 
 router = APIRouter(prefix="/api/voters", tags=["voters"])
 
 
 def _build_voter_where(
     ac_no: int | None = None,
+    ac_nos: str | None = None,
     part_no: int | None = None,
     religion: str | None = None,
     social_category: str | None = None,
@@ -29,9 +31,14 @@ def _build_voter_where(
 ) -> tuple[str, list[Any]]:
     clauses: list[str] = []
     params: list[Any] = []
-    if ac_no is not None:
+    ac_list = parse_ac_list(ac_no, ac_nos)
+    if len(ac_list) == 1:
         clauses.append("ac_no = ?")
-        params.append(ac_no)
+        params.append(ac_list[0])
+    elif ac_list:
+        ph = ",".join("?" * len(ac_list))
+        clauses.append(f"ac_no IN ({ph})")
+        params.extend(ac_list)
     if part_no is not None:
         clauses.append("part_no = ?")
         params.append(part_no)
@@ -77,7 +84,8 @@ def _build_voter_where(
 
 @router.get("/demographics")
 def get_voter_demographics(
-    ac_no: int,
+    ac_no: int | None = None,
+    ac_nos: str | None = None,
     part_no: int | None = None,
     religion: str | None = None,
     social_category: str | None = None,
@@ -87,8 +95,10 @@ def get_voter_demographics(
     min_age: int = 18,
     max_age: int = 110,
 ) -> dict[str, Any]:
+    if not parse_ac_list(ac_no, ac_nos):
+        raise HTTPException(status_code=400, detail="Select at least one constituency.")
     where_sql, params = _build_voter_where(
-        ac_no=ac_no, part_no=part_no, religion=religion, social_category=social_category,
+        ac_no=ac_no, ac_nos=ac_nos, part_no=part_no, religion=religion, social_category=social_category,
         caste=caste, caste_source=caste_source, gender=gender, min_age=min_age, max_age=max_age,
     )
     with get_voters_conn() as conn:
@@ -168,14 +178,17 @@ def get_voter_demographics(
 
 @router.get("/families")
 def get_families(
-    ac_no: int,
+    ac_no: int | None = None,
+    ac_nos: str | None = None,
     part_no: int | None = None,
     min_size: int = 1,
     max_size: int = 999,
     composition: str = Query("All", pattern="^(All|Single Community|Multi-Caste|Mixed Religion)$"),
     limit: int = Query(200, ge=10, le=500),
 ) -> dict[str, Any]:
-    where_sql, params = _build_voter_where(ac_no=ac_no, part_no=part_no)
+    if not parse_ac_list(ac_no, ac_nos):
+        raise HTTPException(status_code=400, detail="Select at least one constituency.")
+    where_sql, params = _build_voter_where(ac_no=ac_no, ac_nos=ac_nos, part_no=part_no)
     w_valid = (where_sql + " AND " if where_sql else "WHERE ") + "house_key != ''"
 
     with get_voters_conn() as conn:
@@ -283,6 +296,7 @@ def search_voters(
     q: str = "",
     field: str = Query("all", pattern="^(all|epic|name|relative|house|serial)$"),
     ac_no: int | None = None,
+    ac_nos: str | None = None,
     part_no: int | None = None,
     religion: str | None = None,
     social_category: str | None = None,
@@ -293,8 +307,9 @@ def search_voters(
     limit: int = Query(150, ge=1, le=500),
 ) -> dict[str, Any]:
     q_clean = q.strip()
+    ac_list = parse_ac_list(ac_no, ac_nos)
     where_sql, params = _build_voter_where(
-        ac_no=ac_no, part_no=part_no, religion=religion, social_category=social_category,
+        ac_no=ac_no, ac_nos=ac_nos, part_no=part_no, religion=religion, social_category=social_category,
         caste=caste, gender=gender, min_age=min_age, max_age=max_age,
     )
 
@@ -350,7 +365,7 @@ def search_voters(
                     ).fetchall()
                 )
         else:
-            if ac_no is None and part_no is None:
+            if not ac_list and part_no is None:
                 raise HTTPException(status_code=400, detail="Enter a search query OR pick an Assembly Constituency to browse voters.")
             rows = rows_to_dicts(
                 conn.execute(
@@ -363,7 +378,8 @@ def search_voters(
 
 @router.get("/export.csv")
 def export_voters_csv(
-    ac_no: int,
+    ac_no: int | None = None,
+    ac_nos: str | None = None,
     part_no: int | None = None,
     religion: str | None = None,
     social_category: str | None = None,
@@ -375,8 +391,10 @@ def export_voters_csv(
 ) -> StreamingResponse:
     import csv
 
+    if not parse_ac_list(ac_no, ac_nos):
+        raise HTTPException(status_code=400, detail="Select at least one constituency to export.")
     where_sql, params = _build_voter_where(
-        ac_no=ac_no, part_no=part_no, religion=religion, social_category=social_category,
+        ac_no=ac_no, ac_nos=ac_nos, part_no=part_no, religion=religion, social_category=social_category,
         caste=caste, gender=gender, min_age=min_age, max_age=max_age,
     )
     order_sql = "ORDER BY part_no, page_no, serial_no" if panna_sorted else "ORDER BY part_no, serial_no"

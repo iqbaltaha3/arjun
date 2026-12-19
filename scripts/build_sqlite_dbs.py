@@ -54,7 +54,7 @@ def _to_float(val: object, default: float = 0.0) -> float:
 def discover_ac_folders(src: Path) -> list[Path]:
     out = []
     for p in sorted(src.iterdir()):
-        if p.is_dir() and (p / "boothlist.csv").exists() and (p / "all_voters.csv").exists():
+        if p.is_dir() and not p.name.startswith(".") and (p / "boothlist.csv").exists() and (p / "all_voters.csv").exists():
             out.append(p)
     return out
 
@@ -270,7 +270,7 @@ def build_electoral_core_db(folders: list[Path], src_root: Path, db_path: Path) 
         analysis_dir = ac_dir / "booth_analysis"
         if analysis_dir.is_dir():
             for jp in sorted(analysis_dir.glob("*.json")):
-                if jp.name == "_index.json":
+                if jp.name == "_index.json" or jp.name.startswith("."):
                     continue
                 try:
                     d = json.loads(jp.read_text(encoding="utf-8"))
@@ -450,6 +450,8 @@ def build_electoral_core_db(folders: list[Path], src_root: Path, db_path: Path) 
     _ins("booth_sections", section_rows_batch)
 
     lookup_csv = src_root / "caste_lookup.csv"
+    if not lookup_csv.exists():
+        lookup_csv = Path("/Users/iqbaltaha3/Documents/PROJECTS/POLITICAL_PROJECTS/electoral_roll_injection/caste_lookup.csv")
     if lookup_csv.exists():
         cl = pd.read_csv(lookup_csv, dtype=str, keep_default_na=False)
         cur.executemany("INSERT INTO caste_lookup VALUES (?,?,?)", list(cl.itertuples(index=False, name=None)))

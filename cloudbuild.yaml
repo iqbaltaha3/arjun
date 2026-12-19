@@ -50,8 +50,8 @@ steps:
       - --platform=managed
       - --allow-unauthenticated
       - --execution-environment=gen2
-      - --memory=8Gi
-      - --cpu=2
+      - --memory=12Gi
+      - --cpu=4
       - --timeout=300
       - --min-instances=0
       - --max-instances=4

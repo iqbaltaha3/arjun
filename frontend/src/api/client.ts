@@ -6,7 +6,8 @@ export function toQueryParams(filters: GlobalFilters, extra?: Record<string, str
   const qs = new URLSearchParams();
   if (filters.district) qs.set("district", filters.district);
   if (filters.pc_name) qs.set("pc_name", filters.pc_name);
-  if (filters.ac_no !== undefined) qs.set("ac_no", String(filters.ac_no));
+  if (filters.ac_nos && filters.ac_nos.length > 0) qs.set("ac_nos", filters.ac_nos.join(","));
+  else if (filters.ac_no !== undefined) qs.set("ac_no", String(filters.ac_no));
   if (filters.tehsil) qs.set("tehsil", filters.tehsil);
   if (filters.urban_rural) qs.set("urban_rural", filters.urban_rural);
   if (filters.block) qs.set("block", filters.block);
