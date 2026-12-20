@@ -222,6 +222,22 @@ def get_ac_election_detail(
                 (ac_no, sel_year),
             ).fetchall()
         ]
+        swing_parties = [
+            r[0]
+            for r in conn.execute(
+                """
+                SELECT UPPER(c22.party) AS p
+                FROM form20_candidates c22
+                JOIN form20_candidates c17
+                  ON c17.ac_no = c22.ac_no AND c17.part_no = c22.part_no AND UPPER(c17.party) = UPPER(c22.party)
+                WHERE c22.ac_no = ? AND c22.year = 2022 AND c17.year = 2017
+                GROUP BY p
+                HAVING COUNT(*) >= 10
+                ORDER BY SUM(c22.votes) DESC
+                """,
+                (ac_no,),
+            ).fetchall()
+        ]
 
         top3_parties = [s["party"] for s in selected_elec["standings"][:3] if s.get("party")]
         overlay_rows: list[dict[str, Any]] = []
@@ -267,6 +283,7 @@ def get_ac_election_detail(
         "available_elections": [{"year": e["year"], "election_type": e["election_type"]} for e in elections],
         "trend": trend,
         "parties_present": parties_present,
+        "swing_parties": swing_parties,
         "booth_results": booth_rows,
         "booth_scatter": scatter_rows,
         "focus_party": top_party,
@@ -375,7 +392,17 @@ def get_party_swing(
             ).fetchall()
         )
     if not rows:
-        raise HTTPException(status_code=404, detail=f"No swing rows for {p_up} ({year_from}->{year_to}) in AC {ac_no}.")
+        return {
+            "ac_no": ac_no,
+            "party": p_up,
+            "year_from": year_from,
+            "year_to": year_to,
+            "matched_booths": 0,
+            "avg_swing_pct": 0.0,
+            "note": f"{p_up} did not contest independently in both {year_from} and {year_to} in AC {ac_no}.",
+            "top_gains": [],
+            "top_drops": [],
+        }
     avg_swing = round(sum(r["swing_pct"] for r in rows) / len(rows), 2)
     return {
         "ac_no": ac_no,

@@ -130,7 +130,7 @@ export function FamiliesPage({
             : "";
         },
       },
-      grid: { left: 10, right: 16, top: 18, bottom: 26, containLabel: true },
+      grid: { left: 12, right: 18, top: 28, bottom: 26, containLabel: true },
       xAxis: { type: "value", name: "Members", nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: "#F4ECDC" } } },
       yAxis: { type: "value", name: "Age Span (yrs)", splitLine: { lineStyle: { color: "#F4ECDC" } } },
       series: [
@@ -165,25 +165,29 @@ export function FamiliesPage({
 
   const familyGraphOption: EChartsOption = useMemo(() => {
     if (members.length === 0) return {};
-    const head = members[0];
+    const shown = members.slice(0, 14);
+    const head = shown[0];
     const relColors: Record<string, string> = { Hindu: "#EA580C", Muslim: "#0D9488", Undetermined: "#94A3B8" };
-    const nodes = members.map((m, idx) => ({
-      id: String(idx),
-      name: `${String(m.name)}\n(${String(m.age)}y ${String(m.gender).slice(0, 1)})`,
-      symbolSize: idx === 0 ? 34 : 24,
-      itemStyle: {
-        color: relColors[String(m.religion || "Undetermined")] || "#821912",
-        borderColor: idx === 0 ? "#1F1815" : "#FFFDF8",
-        borderWidth: idx === 0 ? 2.5 : 1.2,
-      },
-      label: { show: true, fontSize: 10, color: "#1F1815" },
-      member: m,
-    }));
-    const links = members.slice(1).map((m, idx) => ({
+    const nodes = shown.map((m, idx) => {
+      const firstNm = String(m.name || "").split(" ")[0];
+      return {
+        id: String(idx),
+        name: `${firstNm} (${String(m.age)}y)`,
+        symbolSize: idx === 0 ? 30 : 20,
+        itemStyle: {
+          color: relColors[String(m.religion || "Undetermined")] || "#821912",
+          borderColor: idx === 0 ? "#1F1815" : "#FFFDF8",
+          borderWidth: idx === 0 ? 2.5 : 1.2,
+        },
+        label: { show: true, fontSize: 10, color: idx === 0 ? "#FFFDF8" : "#1F1815", position: idx === 0 ? ("inside" as const) : ("top" as const) },
+        member: m,
+      };
+    });
+    const links = shown.slice(1).map((m, idx) => ({
       source: "0",
       target: String(idx + 1),
-      label: { show: true, formatter: String(m.relation_type || "Member"), fontSize: 9, color: "#6E5C4F" },
-      lineStyle: { color: "#D6C4A3", width: 1.5, curveness: 0.12 },
+      label: { show: shown.length <= 10, formatter: String(m.relation_type || ""), fontSize: 9, color: "#6E5C4F" },
+      lineStyle: { color: "#D6C4A3", width: 1.5, curveness: 0.1 },
     }));
     return {
       tooltip: {
@@ -197,9 +201,15 @@ export function FamiliesPage({
       series: [
         {
           type: "graph",
-          layout: "force",
+          layout: shown.length > 8 ? "circular" : "force",
+          circular: { rotateLabel: false },
           roam: true,
-          force: { repulsion: 210, edgeLength: 85 },
+          left: "12%",
+          right: "12%",
+          top: "14%",
+          bottom: "14%",
+          labelLayout: { hideOverlap: true },
+          force: { repulsion: 260, edgeLength: 75 },
           data: nodes,
           links,
         },

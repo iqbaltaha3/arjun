@@ -178,10 +178,10 @@ export function OverviewPage({
       series: [
         {
           type: "pie",
-          radius: compact ? ["44%", "70%"] : ["48%", "74%"],
+          radius: compact ? ["38%", "60%"] : ["42%", "64%"],
           center: ["50%", compact ? "42%" : "44%"],
           itemStyle: { borderColor: "#fff", borderWidth: 2 },
-          label: compact ? { show: false } : { formatter: "{b}\n{d}%", fontSize: 11.5, color: "#2D201B" },
+          label: compact ? { show: false } : { formatter: "{b}\n{d}%", fontSize: 11, color: "#2D201B", overflow: "break" },
           data: [
             { name: "OBC", value: k.obc_voters || 0, itemStyle: { color: "#7c3aed" } },
             { name: "General", value: k.general_voters || 0, itemStyle: { color: "#0d9488" } },

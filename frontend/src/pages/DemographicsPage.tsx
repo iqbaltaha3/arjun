@@ -160,9 +160,9 @@ export function DemographicsPage({
       series: [
         {
           type: "sunburst",
-          radius: ["18%", "88%"],
+          radius: ["18%", "80%"],
           itemStyle: { borderColor: "#FFFDF8", borderWidth: 1.5 },
-          label: { rotate: "radial", minAngle: 10, fontSize: compact ? 9.5 : 11 },
+          label: { rotate: "radial", minAngle: 16, fontSize: compact ? 9 : 10.5, overflow: "truncate", width: 68 },
           data: tree,
         },
       ],

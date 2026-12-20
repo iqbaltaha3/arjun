@@ -533,8 +533,8 @@ export function BoothExplorerPage({
       series: [
         {
           type: "sunburst",
-          radius: ["20%", "88%"],
-          label: { rotate: "radial", fontSize: compact ? 9 : 10.5, minAngle: 12 },
+          radius: ["18%", "82%"],
+          label: { rotate: "radial", fontSize: compact ? 9 : 10, minAngle: 16, overflow: "truncate", width: 64 },
           itemStyle: { borderColor: "#FFFDF8", borderWidth: 1.5 },
           data: treeData,
         },

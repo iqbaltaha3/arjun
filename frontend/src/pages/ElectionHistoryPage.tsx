@@ -52,6 +52,7 @@ interface ElectionDetailResponse {
   available_elections: { year: number; election_type: string }[];
   trend: { year: number; election_type: string; label: string; party: string; vote_share_pct: number; total_votes: number }[];
   parties_present: string[];
+  swing_parties?: string[];
   booth_results: Record<string, unknown>[];
   booth_scatter: {
     part_no: number;
@@ -174,6 +175,13 @@ export function ElectionHistoryPage({
       .then(setSankey)
       .catch(() => setSankey(null));
   }, [selectedAc, year, boothSort, boothOrder, winnerFilter, overlayMetric, elecType, filters]);
+
+  useEffect(() => {
+    if (!detail?.swing_parties || detail.swing_parties.length === 0) return;
+    if (!detail.swing_parties.includes(swingParty)) {
+      setSwingParty(detail.swing_parties[0]);
+    }
+  }, [detail, swingParty]);
 
   useEffect(() => {
     if (!selectedAc) return;
@@ -492,7 +500,9 @@ export function ElectionHistoryPage({
               subtitle={`Matched ${swing.matched_booths} booths · Avg swing: ${swing.avg_swing_pct >= 0 ? "+" : ""}${swing.avg_swing_pct}%`}
               rightSlot={
                 <select value={swingParty} onChange={(e) => setSwingParty(e.target.value)} className={`w-full sm:w-auto ${selectCls}`}>
-                  {["SP", "BJP", "BSP", "INC"].map((p) => <option key={p} value={p}>Track {p} Swing</option>)}
+                  {(detail.swing_parties && detail.swing_parties.length > 0 ? detail.swing_parties : ["SP", "BJP", "BSP", "INC"]).map((p) => (
+                    <option key={p} value={p}>Track {p} Swing</option>
+                  ))}
                 </select>
               }
             >
