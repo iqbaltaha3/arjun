@@ -16,21 +16,26 @@ interface OverviewResponse {
     youth_voters: number;
     hindu_voters: number;
     muslim_voters: number;
+    undetermined_religion_voters?: number;
     general_voters: number;
     obc_voters: number;
     sc_voters: number;
     st_voters: number;
     caste_identified_voters: number;
+    avg_age?: number;
+    avg_household_size?: number;
   };
   breakdown: Record<string, unknown>[];
 }
 
-const GROUP_OPTIONS: { value: "ac" | "pc" | "district" | "tehsil" | "block"; label: string }[] = [
+const GROUP_OPTIONS: { value: "ac" | "pc" | "district" | "tehsil" | "block" | "pin_code" | "panchayat"; label: string }[] = [
   { value: "ac", label: "Assembly Constituency" },
   { value: "pc", label: "Lok Sabha Seat" },
   { value: "district", label: "District" },
   { value: "tehsil", label: "Tehsil" },
   { value: "block", label: "Block / Urban Ward" },
+  { value: "pin_code", label: "PIN Code" },
+  { value: "panchayat", label: "Panchayat / Ward" },
 ];
 
 const METRIC_OPTIONS = [
@@ -41,6 +46,7 @@ const METRIC_OPTIONS = [
   { key: "youth_pct", label: "Youth 18–25 Share (%)", color: "#821912" },
   { key: "females_per_1000m", label: "Women per 1,000 Men", color: "#e11d48" },
   { key: "caste_coverage_pct", label: "Caste Identification (%)", color: "#b45309" },
+  { key: "avg_enp", label: "Caste Diversity (ENP)", color: "#0f766e" },
 ];
 
 function unitName(row: Record<string, unknown>, groupBy: string): string {
@@ -48,6 +54,8 @@ function unitName(row: Record<string, unknown>, groupBy: string): string {
   if (groupBy === "pc") return String(row.pc_name || "Unknown");
   if (groupBy === "district") return String(row.district || "Unknown");
   if (groupBy === "tehsil") return String(row.tehsil || "Unknown");
+  if (groupBy === "pin_code") return String(row.pin_code || "Unmapped");
+  if (groupBy === "panchayat") return String(row.panchayat || "Other");
   return String(row.local_unit || "Other");
 }
 
@@ -59,11 +67,14 @@ function shortUnitLabel(label: string, compact: boolean): string {
 export function OverviewPage({
   filters,
   onSelectAc,
+  onChangeFilters,
 }: {
   filters: GlobalFilters;
   onSelectAc: (acNo: number, acName?: string) => void;
+  onChangeFilters?: (next: GlobalFilters) => void;
 }) {
-  const [groupBy, setGroupBy] = useState<"ac" | "pc" | "district" | "tehsil" | "block">("ac");
+  const [groupBy, setGroupBy] = useState<"ac" | "pc" | "district" | "tehsil" | "block" | "pin_code" | "panchayat">("ac");
+  const [rankChartMode, setRankChartMode] = useState<"bar" | "treemap">("bar");
   const [compareMetric, setCompareMetric] = useState(METRIC_OPTIONS[0].key);
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -74,7 +85,7 @@ export function OverviewPage({
     let active = true;
     setLoading(true);
     setErr("");
-    const qs = toQueryParams(filters, { group_by: groupBy });
+    const qs = toQueryParams(filters, { group_by: groupBy }, { boothOnly: true });
     apiGet<OverviewResponse>(`/api/overview${qs}`)
       .then((res) => {
         if (active) setData(res);
@@ -92,13 +103,36 @@ export function OverviewPage({
 
   const k = data?.kpis;
   const rows: Record<string, unknown>[] = useMemo(() => {
-    return (data?.breakdown || []).map((r) => ({
-      ...r,
-      unit_label: unitName(r, groupBy),
-    }));
+    return (data?.breakdown || []).map((r) => ({ ...r, unit_label: unitName(r, groupBy) }));
   }, [data, groupBy]);
 
   const rankOption: EChartsOption = useMemo(() => {
+    if (rankChartMode === "treemap") {
+      const palette = ["#821912", "#D97706", "#0D9488", "#2563EB", "#7C3AED", "#0284C7", "#B45309"];
+      return {
+        tooltip: {
+          formatter: (params: unknown) => {
+            const p = params as { name?: string; value?: unknown; data?: { extra?: string } };
+            return `<b>${p.name || ""}</b><br/>Voters: ${Number(p.value || 0).toLocaleString("en-IN")}${p.data?.extra ? `<br/>${p.data.extra}` : ""}`;
+          },
+        },
+        series: [
+          {
+            type: "treemap",
+            nodeClick: false,
+            breadcrumb: { show: false },
+            itemStyle: { borderColor: "#FFFDF8", borderWidth: 1.5 },
+            data: rows.slice(0, 35).map((r, i) => ({
+              name: String(r.unit_label),
+              value: Number(r.total_voters || 0),
+              extra: `${r.booths} booths · OBC ${r.obc_pct}% · Muslim ${r.muslim_pct}% · Youth ${r.youth_pct}%`,
+              itemStyle: { color: palette[i % palette.length] },
+            })),
+          },
+        ],
+      };
+    }
+
     const top = rows.slice(0, compact ? 10 : 15).reverse();
     return {
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
@@ -106,11 +140,7 @@ export function OverviewPage({
       xAxis: {
         type: "value",
         splitLine: { lineStyle: { color: "#F4ECDC" } },
-        axisLabel: {
-          color: "#6E5C4F",
-          fontSize: compact ? 10 : 11,
-          formatter: (v: number) => (v >= 100000 ? `${(v / 100000).toFixed(1)}L` : `${(v / 1000).toFixed(0)}k`),
-        },
+        axisLabel: { color: "#6E5C4F", fontSize: compact ? 10 : 11, formatter: (v: number) => (v >= 100000 ? `${(v / 100000).toFixed(1)}L` : `${(v / 1000).toFixed(0)}k`) },
       },
       yAxis: {
         type: "category",
@@ -136,7 +166,7 @@ export function OverviewPage({
         },
       ],
     };
-  }, [rows, compact]);
+  }, [rows, compact, rankChartMode]);
 
   const categoryPieOption: EChartsOption = useMemo(() => {
     if (!k) return {};
@@ -166,10 +196,7 @@ export function OverviewPage({
 
   const metricMeta = METRIC_OPTIONS.find((m) => m.key === compareMetric) || METRIC_OPTIONS[0];
   const compareOption: EChartsOption = useMemo(() => {
-    const sorted = [...rows]
-      .sort((a, b) => Number(b[compareMetric] || 0) - Number(a[compareMetric] || 0))
-      .slice(0, compact ? 10 : 15)
-      .reverse();
+    const sorted = [...rows].sort((a, b) => Number(b[compareMetric] || 0) - Number(a[compareMetric] || 0)).slice(0, compact ? 10 : 15).reverse();
     return {
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
       grid: { left: 6, right: compact ? 42 : 56, top: 8, bottom: 18, containLabel: true },
@@ -190,171 +217,180 @@ export function OverviewPage({
             position: "right",
             color: "#1F1815",
             fontSize: compact ? 10 : 11,
-            formatter: (p) => (compareMetric === "females_per_1000m" ? `${p.value}` : `${p.value}%`),
+            formatter: (p) => (compareMetric === "females_per_1000m" || compareMetric === "avg_enp" ? `${p.value}` : `${p.value}%`),
           },
         },
       ],
     };
-  }, [rows, compareMetric, metricMeta.color, compact]);
+  }, [rows, compareMetric, metricMeta, compact]);
 
-  if (loading && !data) {
-    return <div className="py-16 text-center text-sm text-[#6E5C4F]">Loading constituency scorecard...</div>;
-  }
-  if (err) {
-    return <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{err}</div>;
-  }
+  const bubbleOption: EChartsOption = useMemo(() => {
+    return {
+      tooltip: {
+        trigger: "item",
+        formatter: (p: unknown) => {
+          const r = (p as { data?: { row?: Record<string, unknown> } }).data?.row;
+          return r
+            ? `<b>${r.unit_label}</b><br/>Voters: ${Number(r.total_voters || 0).toLocaleString("en-IN")} (${r.booths} booths)<br/>OBC: ${r.obc_pct}% · Muslim: ${r.muslim_pct}% · Youth: ${r.youth_pct}%<br/>Avg Booth Size: ${r.avg_booth_size}`
+            : "";
+        },
+      },
+      grid: { left: 10, right: 20, top: 20, bottom: 26, containLabel: true },
+      xAxis: { type: "value", name: "OBC Share %", nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: "#F4ECDC" } } },
+      yAxis: { type: "value", name: "Muslim Share %", splitLine: { lineStyle: { color: "#F4ECDC" } } },
+      series: [
+        {
+          type: "scatter",
+          data: rows.slice(0, 60).map((r) => ({
+            value: [Number(r.obc_pct || 0), Number(r.muslim_pct || 0), Number(r.total_voters || 0)],
+            row: r,
+            symbolSize: Math.max(10, Math.min(36, Math.sqrt(Number(r.total_voters || 0)) * 0.045)),
+            itemStyle: { color: Number(r.youth_pct || 0) >= 15 ? "#821912" : "#0284c7", opacity: 0.78, borderColor: "#FFFDF8", borderWidth: 1.2 },
+          })),
+        },
+      ],
+    };
+  }, [rows]);
+
+  if (loading && !data) return <div className="py-16 text-center text-sm text-[#6E5C4F]">Loading electoral overview...</div>;
+  if (err) return <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{err}</div>;
   if (!k) return null;
 
-  const total = Math.max(1, k.total_voters);
-  const fPer1k = k.male_voters > 0 ? Math.round((1000 * k.female_voters) / k.male_voters) : 0;
-  const youthPct = ((100 * k.youth_voters) / total).toFixed(1);
-  const castePct = ((100 * k.caste_identified_voters) / total).toFixed(1);
-  const topUnit = rows[0];
+  const totalV = Math.max(k.total_voters || 0, 1);
+  const femPer1000 = Math.round((1000 * (k.female_voters || 0)) / Math.max(k.male_voters || 1, 1));
+  const youthPct = ((100 * (k.youth_voters || 0)) / totalV).toFixed(1);
+  const hinduPct = ((100 * (k.hindu_voters || 0)) / totalV).toFixed(1);
+  const muslimPct = ((100 * (k.muslim_voters || 0)) / totalV).toFixed(1);
+  const undetRel = Math.max(0, k.undetermined_religion_voters ?? (totalV - (k.hindu_voters || 0) - (k.muslim_voters || 0)));
+  const undetPct = ((100 * undetRel) / totalV).toFixed(2);
+  const castePct = ((100 * (k.caste_identified_voters || 0)) / totalV).toFixed(1);
+
+  const handleUnitDrill = (name: string) => {
+    const hit = rows.find((r) => String(r.unit_label) === name || shortUnitLabel(String(r.unit_label), compact) === name);
+    if (!hit) return;
+    if (groupBy === "ac") {
+      onSelectAc(Number(hit.ac_no), String(hit.ac_name));
+    } else if (groupBy === "district" && onChangeFilters) {
+      onChangeFilters({ ...filters, districts: [String(hit.district)], district: undefined });
+    } else if (groupBy === "pc" && onChangeFilters) {
+      onChangeFilters({ ...filters, pcs: [String(hit.pc_name)], pc_name: undefined });
+    } else if (groupBy === "pin_code" && onChangeFilters && /^\d{6}$/.test(String(hit.pin_code))) {
+      onChangeFilters({ ...filters, pin_codes: [String(hit.pin_code)] });
+    } else if (groupBy === "block" && onChangeFilters && hit.local_unit) {
+      onChangeFilters({ ...filters, blocks: [String(hit.local_unit)], block: undefined });
+    }
+  };
 
   return (
     <div className="space-y-4 sm:space-y-5">
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
-        <KpiCard
-          label="Total Voters"
-          value={k.total_voters.toLocaleString("en-IN")}
-          sub={`Across ${k.booth_count.toLocaleString("en-IN")} polling booths`}
-        />
-        <KpiCard
-          label="Coverage"
-          value={`${k.ac_count} Seat${k.ac_count === 1 ? "" : "s"}`}
-          sub={`${k.district_count} District${k.district_count === 1 ? "" : "s"} selected`}
-        />
-        <KpiCard
-          label="Women / 1,000M"
-          value={`${fPer1k}`}
-          sub={`${youthPct}% youth (18–25 yrs)`}
-        />
-        <KpiCard
-          label="Caste Mapped"
-          value={`${castePct}%`}
-          sub={`${k.caste_identified_voters.toLocaleString("en-IN")} identified`}
-        />
+        <KpiCard label="Total Voters" value={(k.total_voters || 0).toLocaleString("en-IN")} sub={`${k.ac_count} constituencies · ${k.district_count} districts`} />
+        <KpiCard label="Polling Booths" value={(k.booth_count || 0).toLocaleString("en-IN")} sub={`Avg ${Math.round(totalV / Math.max(k.booth_count, 1))} voters / booth`} />
+        <KpiCard label="Gender Ratio" value={`${femPer1000} / 1k M`} sub={`${(k.female_voters || 0).toLocaleString("en-IN")} Women · ${(k.male_voters || 0).toLocaleString("en-IN")} Men`} />
+        <KpiCard label="Youth & Caste" value={`${youthPct}% Youth`} sub={`${(k.youth_voters || 0).toLocaleString("en-IN")} (18–25) · ${castePct}% Caste Match`} />
       </div>
 
-      {topUnit && (
-        <TakeawayBar>
-          <strong>Quick Summary:</strong>{" "}
-          {String(topUnit.unit_label)} is the largest unit in the current view with{" "}
-          <strong>{Number(topUnit.total_voters || 0).toLocaleString("en-IN")}</strong> voters across{" "}
-          <strong>{Number(topUnit.booths || 0).toLocaleString("en-IN")}</strong> booths. Overall Hindu share is{" "}
-          <strong>{((100 * k.hindu_voters) / total).toFixed(1)}%</strong>, Muslim share is{" "}
-          <strong>{((100 * k.muslim_voters) / total).toFixed(1)}%</strong>
-          {total - k.hindu_voters - k.muslim_voters > 0 && (
-            <>
-              , and undetermined is{" "}
-              <strong>{((100 * Math.max(0, total - k.hindu_voters - k.muslim_voters)) / total).toFixed(1)}%</strong>
-            </>
-          )}
-          .
-        </TakeawayBar>
-      )}
+      <TakeawayBar>
+        <strong>Snapshot:</strong> Scope covers <strong>{(k.total_voters || 0).toLocaleString("en-IN")} voters</strong> across{" "}
+        <strong>{(k.booth_count || 0).toLocaleString("en-IN")} polling booths</strong> ({hinduPct}% Hindu, {muslimPct}% Muslim
+        {undetRel > 0 ? `, ${undetPct}% Undetermined` : ""}). Click any unit bar or treemap block below to drill directly into that region.
+      </TakeawayBar>
 
       <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
         <div className="xl:col-span-7">
           <Card
-            title="Voters Ranked by Geographic Unit"
-            subtitle="Tap any Assembly Constituency bar to focus filters on that seat"
+            title="Electorate Size & Hierarchy"
+            subtitle="Compare voter scale across seats, blocks, or PIN zones (click any bar/tile to drill in)"
             rightSlot={
-              <select
-                value={groupBy}
-                onChange={(e) => setGroupBy(e.target.value as typeof groupBy)}
-                className="w-full rounded-xl border border-[#E2D3B8] bg-white px-3 py-2 text-base font-medium text-[#1F1815] sm:w-auto sm:rounded-lg sm:px-2.5 sm:py-1.5 sm:text-xs"
-              >
-                {GROUP_OPTIONS.map((g) => (
-                  <option key={g.value} value={g.value}>
-                    Group by {g.label}
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 text-xs">
+                  {(["bar", "treemap"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setRankChartMode(m)}
+                      className={`rounded-md px-2.5 py-1 font-bold ${rankChartMode === m ? "bg-[#821912] text-white" : "text-[#5C4E45]"}`}
+                    >
+                      {m === "bar" ? "Bars" : "Treemap"}
+                    </button>
+                  ))}
+                </div>
+                <select
+                  value={groupBy}
+                  onChange={(e) => setGroupBy(e.target.value as typeof groupBy)}
+                  className="rounded-xl border border-[#E2D3B8] bg-white px-3 py-1.5 text-xs font-medium text-[#1F1815]"
+                >
+                  {GROUP_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </div>
             }
           >
+            <EChartBox option={rankOption} height={370} mobileHeight={290} onBarClick={handleUnitDrill} />
+          </Card>
+        </div>
+
+        <div className="xl:col-span-5">
+          <Card title="Social Category Mix" subtitle="Verified direct surname lookup + unanimous household caste match">
             <EChartBox
-              option={rankOption}
+              option={categoryPieOption}
               height={370}
-              mobileHeight={300}
-              onBarClick={(name) => {
-                if (groupBy === "ac") {
-                  const m = name.match(/^AC\s+(\d+)\s+·\s+(.+)$/);
-                  if (m) onSelectAc(Number(m[1]), m[2].replace("…", ""));
+              mobileHeight={280}
+              onBarClick={(cat) => {
+                if (onChangeFilters && ["General", "OBC", "SC", "ST"].includes(cat)) {
+                  onChangeFilters({ ...filters, social_categories: [cat] });
                 }
               }}
             />
           </Card>
         </div>
-
-        <div className="xl:col-span-5">
-          <Card title="Social Category Breakdown" subtitle="Distribution of General, OBC, SC, and ST voters">
-            <EChartBox option={categoryPieOption} height={370} mobileHeight={270} />
-          </Card>
-        </div>
       </div>
 
-      <Card
-        title="Compare Units on a Single Demographic Metric"
-        subtitle="Clean one-metric comparison with zero cluttered multi-axis bars"
-        rightSlot={
-          <select
-            value={compareMetric}
-            onChange={(e) => setCompareMetric(e.target.value)}
-            className="w-full rounded-xl border border-[#E2D3B8] bg-white px-3 py-2 text-base font-medium text-[#1F1815] sm:w-auto sm:rounded-lg sm:px-2.5 sm:py-1.5 sm:text-xs"
-          >
-            {METRIC_OPTIONS.map((m) => (
-              <option key={m.key} value={m.key}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        }
-      >
-        <EChartBox option={compareOption} height={360} mobileHeight={290} />
-      </Card>
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-2">
+        <Card
+          title={`Demographic Metric: ${metricMeta.label}`}
+          subtitle="Ranked comparison across active regions"
+          rightSlot={
+            <select
+              value={compareMetric}
+              onChange={(e) => setCompareMetric(e.target.value)}
+              className="rounded-xl border border-[#E2D3B8] bg-white px-3 py-1.5 text-xs font-medium text-[#1F1815]"
+            >
+              {METRIC_OPTIONS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+            </select>
+          }
+        >
+          <EChartBox option={compareOption} height={340} mobileHeight={270} onBarClick={handleUnitDrill} />
+        </Card>
 
-      <Card title="Complete Scorecard Table" subtitle="All metrics across the current geographic grouping">
+        <Card title="2D Demographic Matrix (OBC % × Muslim %)" subtitle="Bubble size = total voters; crimson = Youth >= 15%. Tap any unit to drill in.">
+          <EChartBox
+            option={bubbleOption}
+            height={340}
+            mobileHeight={270}
+            onChartClick={(p) => {
+              const row = (p.data as { row?: Record<string, unknown> } | undefined)?.row;
+              if (row) handleUnitDrill(String(row.unit_label));
+            }}
+          />
+        </Card>
+      </div>
+
+      <Card title="Detailed Breakdown Table" subtitle={`Showing ${rows.length} units matching current scope (tap row to filter)`}>
         <SimpleTable
           rows={rows}
-          maxHeight={400}
-          onRowClick={
-            groupBy === "ac"
-              ? (r) => {
-                  if (r.ac_no) onSelectAc(Number(r.ac_no), String(r.ac_name || ""));
-                }
-              : undefined
-          }
-          mobileCard={(r) => (
-            <div className="space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 font-bold text-[#1F1815]">{String(r.unit_label)}</div>
-                <span className="shrink-0 rounded-lg bg-[#FDF2DF] px-2 py-0.5 text-xs font-bold text-[#821912]">
-                  {Number(r.total_voters || 0).toLocaleString("en-IN")} voters
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5 text-[11px] text-[#5C4E45]">
-                <span className="rounded bg-[#FAF4E8] px-2 py-0.5">{Number(r.booths || 0).toLocaleString("en-IN")} booths</span>
-                <span className="rounded bg-[#FAF4E8] px-2 py-0.5">OBC {String(r.obc_pct ?? 0)}%</span>
-                <span className="rounded bg-[#FAF4E8] px-2 py-0.5">Muslim {String(r.muslim_pct ?? 0)}%</span>
-                <span className="rounded bg-[#FAF4E8] px-2 py-0.5">SC {String(r.sc_pct ?? 0)}%</span>
-                <span className="rounded bg-[#FAF4E8] px-2 py-0.5">Youth {String(r.youth_pct ?? 0)}%</span>
-              </div>
-            </div>
-          )}
+          maxHeight={340}
+          onRowClick={(r) => handleUnitDrill(String(r.unit_label))}
           columns={[
-            { key: "unit_label", label: "Unit" },
+            { key: "unit_label", label: GROUP_OPTIONS.find((g) => g.value === groupBy)?.label || "Area" },
             { key: "booths", label: "Booths", align: "right", format: (v) => Number(v || 0).toLocaleString("en-IN") },
-            { key: "total_voters", label: "Voters", align: "right", format: (v) => Number(v || 0).toLocaleString("en-IN") },
-            { key: "avg_booth_size", label: "Avg Booth", align: "right", format: (v) => Number(v || 0).toLocaleString("en-IN") },
-            { key: "females_per_1000m", label: "Women/1000M", align: "right" },
-            { key: "youth_pct", label: "Youth %", align: "right", format: (v) => `${v ?? 0}%` },
-            { key: "hindu_pct", label: "Hindu %", align: "right", format: (v) => `${v ?? 0}%` },
-            { key: "muslim_pct", label: "Muslim %", align: "right", format: (v) => `${v ?? 0}%` },
-            { key: "obc_pct", label: "OBC %", align: "right", format: (v) => `${v ?? 0}%` },
-            { key: "sc_pct", label: "SC %", align: "right", format: (v) => `${v ?? 0}%` },
-            { key: "general_pct", label: "Gen %", align: "right", format: (v) => `${v ?? 0}%` },
-            { key: "caste_coverage_pct", label: "Coverage %", align: "right", format: (v) => `${v ?? 0}%` },
+            { key: "total_voters", label: "Total Voters", align: "right", format: (v) => Number(v || 0).toLocaleString("en-IN") },
+            { key: "females_per_1000m", label: "F / 1,000 M", align: "right" },
+            { key: "youth_pct", label: "Youth %", align: "right", format: (v) => `${v}%` },
+            { key: "hindu_pct", label: "Hindu %", align: "right", format: (v) => `${v}%` },
+            { key: "muslim_pct", label: "Muslim %", align: "right", format: (v) => `${v}%` },
+            { key: "obc_pct", label: "OBC %", align: "right", format: (v) => `${v}%` },
+            { key: "sc_pct", label: "SC %", align: "right", format: (v) => `${v}%` },
+            { key: "caste_coverage_pct", label: "Caste %", align: "right", format: (v) => `${v}%` },
           ]}
         />
       </Card>

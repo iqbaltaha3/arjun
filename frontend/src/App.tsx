@@ -12,7 +12,8 @@ import {
   Users,
   Vote,
 } from "lucide-react";
-import { apiGet } from "./api/client";
+import { apiGet, countActiveFilters, summarizeFilters, toQueryParams } from "./api/client";
+import { DynamicFilterBar } from "./components/DynamicFilterBar";
 import { SidebarFilters } from "./components/SidebarFilters";
 import { MobileSheet, PrayaganchalCrest } from "./components/UiParts";
 import { ArjunAgentPage } from "./pages/ArjunAgentPage";
@@ -23,12 +24,12 @@ import { FamiliesPage } from "./pages/FamiliesPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { PrayaganchalMapPage } from "./pages/PrayaganchalMapPage";
 import { VoterFinderPage } from "./pages/VoterFinderPage";
-import type { FilterOptions, GlobalFilters, ViewKey } from "./types";
+import type { DynamicFacets, FilterOptions, GlobalFilters, ViewKey } from "./types";
 
 const TABS: { key: ViewKey; label: string; shortLabel: string; icon: typeof BarChart3 }[] = [
   { key: "map", label: "Prayaganchal Map", shortLabel: "Map", icon: MapIcon },
   { key: "overview", label: "Overview", shortLabel: "Overview", icon: BarChart3 },
-  { key: "booths", label: "Booths", shortLabel: "Booths", icon: Building2 },
+  { key: "booths", label: "Booth Studio", shortLabel: "Booths", icon: Building2 },
   { key: "elections", label: "Form 20 Elections", shortLabel: "Form 20", icon: Vote },
   { key: "demographics", label: "Demographics", shortLabel: "Caste/Demo", icon: Users },
   { key: "families", label: "Families", shortLabel: "Families", icon: Home },
@@ -42,6 +43,7 @@ const MORE_MOBILE_KEYS: ViewKey[] = ["booths", "elections", "demographics", "fam
 export default function App() {
   const [view, setView] = useState<ViewKey>("map");
   const [filters, setFilters] = useState<GlobalFilters>({});
+  const [facets, setFacets] = useState<DynamicFacets | null>(null);
   const [acOptions, setAcOptions] = useState<FilterOptions["acs"]>([]);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -52,6 +54,20 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    const qs = toQueryParams(filters, { year: filters.election_year ?? 2022, election_type: filters.election_type ?? "VS" }, { boothOnly: true });
+    apiGet<DynamicFacets>(`/api/filters/facets${qs}`)
+      .then(setFacets)
+      .catch(() => {});
+  }, [
+    filters.district, filters.districts, filters.pc_name, filters.pcs, filters.ac_no, filters.ac_nos,
+    filters.tehsil, filters.tehsils, filters.urban_rural, filters.block, filters.blocks,
+    filters.ward, filters.wards, filters.panchayat, filters.panchayats, filters.pin_codes,
+    filters.part_no, filters.part_nos, filters.winner_parties, filters.min_margin, filters.max_margin,
+    filters.min_turnout, filters.close_only, filters.min_obc, filters.min_muslim, filters.min_sc, filters.min_youth,
+    filters.dominant_castes, filters.election_year, filters.election_type,
+  ]);
+
   const handleSelectAc = (acNo: number, acName?: string) => {
     const hit = acOptions.find((a) => a.ac_no === acNo);
     setFilters((prev) => ({
@@ -60,15 +76,16 @@ export default function App() {
       ac_nos: [acNo],
       ac_name: acName || hit?.ac_name,
       part_no: undefined,
+      part_nos: undefined,
     }));
   };
 
   const handleEnterAnalysis = (acNos: number[], targetView: ViewKey = "overview") => {
     if (acNos.length === 1) {
       const hit = acOptions.find((a) => a.ac_no === acNos[0]);
-      setFilters({ ac_no: acNos[0], ac_nos: [acNos[0]], ac_name: hit?.ac_name });
+      setFilters((prev) => ({ ...prev, ac_no: acNos[0], ac_nos: [acNos[0]], ac_name: hit?.ac_name, part_no: undefined, part_nos: undefined }));
     } else if (acNos.length > 1) {
-      setFilters({ ac_nos: acNos });
+      setFilters((prev) => ({ ...prev, ac_no: undefined, ac_nos: acNos, ac_name: undefined, part_no: undefined, part_nos: undefined }));
     } else {
       setFilters({});
     }
@@ -76,42 +93,15 @@ export default function App() {
   };
 
   const initialMapAcs = filters.ac_nos && filters.ac_nos.length > 0 ? filters.ac_nos : filters.ac_no !== undefined ? [filters.ac_no] : [];
-
-  const activeFilterCount = useMemo(() => {
-    let n = 0;
-    if (filters.district) n++;
-    if (filters.pc_name) n++;
-    if (filters.ac_nos && filters.ac_nos.length > 0) n++;
-    else if (filters.ac_no !== undefined) n++;
-    if (filters.part_no !== undefined) n++;
-    if (filters.tehsil) n++;
-    if (filters.urban_rural) n++;
-    if (filters.block) n++;
-    return n;
-  }, [filters]);
-
-  const scopeBadgeText = useMemo(() => {
-    if (filters.ac_no !== undefined) {
-      const label = filters.ac_name ? `AC ${filters.ac_no} · ${filters.ac_name}` : `AC ${filters.ac_no}`;
-      return filters.part_no !== undefined ? `${label} · Booth #${filters.part_no}` : label;
-    }
-    if (filters.ac_nos && filters.ac_nos.length > 1) return `${filters.ac_nos.length} Selected Seats`;
-    if (filters.district) return `${filters.district} District`;
-    if (filters.pc_name) return `${filters.pc_name} LS`;
-    return "All 40 Prayaganchal Seats";
-  }, [filters]);
-
+  const activeFilterCount = useMemo(() => countActiveFilters(filters), [filters]);
+  const scopeBadgeText = useMemo(() => summarizeFilters(filters), [filters]);
   const isMoreActive = MORE_MOBILE_KEYS.includes(view);
 
   return (
     <div className="min-h-screen bg-[#FAF5EB] text-[#1F1815]">
       <header className="sticky top-0 z-30 border-b border-[#E6D9BF] bg-white/95 shadow-2xs backdrop-blur">
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-3.5 py-2.5 sm:px-5 sm:py-3">
-          <button
-            type="button"
-            onClick={() => setView("map")}
-            className="flex min-w-0 items-center gap-2.5 text-left"
-          >
+          <button type="button" onClick={() => setView("map")} className="flex min-w-0 items-center gap-2.5 text-left">
             <PrayaganchalCrest size={36} />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -151,7 +141,7 @@ export default function App() {
               className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[#E2D3B8] bg-[#FDF6E7] px-3 text-xs font-bold text-[#821912] active:bg-[#F7E9CB] lg:hidden"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Filters</span>
+              <span>Scope</span>
               {activeFilterCount > 0 && (
                 <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#821912] px-1 text-[10px] font-bold text-white">
                   {activeFilterCount}
@@ -166,6 +156,7 @@ export default function App() {
         {view !== "map" && (
           <SidebarFilters
             filters={filters}
+            facets={facets}
             onChange={setFilters}
             onOpenMap={() => setView("map")}
             mobileOpen={mobileFilterOpen}
@@ -184,21 +175,21 @@ export default function App() {
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-[#821912]" />
                 <span className="truncate">{scopeBadgeText}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setView("map")}
-                className="shrink-0 rounded-lg bg-[#FDF6E7] px-2.5 py-1 font-bold text-[#821912]"
-              >
+              <button type="button" onClick={() => setView("map")} className="shrink-0 rounded-lg bg-[#FDF6E7] px-2.5 py-1 font-bold text-[#821912]">
                 Map
               </button>
             </div>
           )}
 
+          {view !== "map" && (
+            <DynamicFilterBar filters={filters} facets={facets} onChange={setFilters} onNavigate={setView} />
+          )}
+
           {view === "map" && <PrayaganchalMapPage initialSelectedAcs={initialMapAcs} onEnterAnalysis={handleEnterAnalysis} />}
-          {view === "overview" && <OverviewPage filters={filters} onSelectAc={handleSelectAc} />}
-          {view === "booths" && <BoothExplorerPage filters={filters} />}
+          {view === "overview" && <OverviewPage filters={filters} onSelectAc={handleSelectAc} onChangeFilters={setFilters} />}
+          {view === "booths" && <BoothExplorerPage filters={filters} onChangeFilters={setFilters} onNavigate={setView} />}
           {view === "elections" && <ElectionHistoryPage filters={filters} acOptions={acOptions} onSelectAc={handleSelectAc} />}
-          {view === "demographics" && <DemographicsPage filters={filters} acOptions={acOptions} onSelectAc={handleSelectAc} />}
+          {view === "demographics" && <DemographicsPage filters={filters} onChangeFilters={setFilters} />}
           {view === "families" && <FamiliesPage filters={filters} acOptions={acOptions} onSelectAc={handleSelectAc} />}
           {view === "voters" && <VoterFinderPage filters={filters} />}
           {view === "arjun" && (
@@ -208,6 +199,7 @@ export default function App() {
               onApplyAgentFilters={(f) => {
                 setFilters((prev) => ({
                   ...prev,
+                  districts: f.district ? [f.district] : prev.districts,
                   district: f.district || undefined,
                   ac_no: f.ac_no ?? undefined,
                   ac_nos: f.ac_no ? [f.ac_no] : undefined,
@@ -219,7 +211,6 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile Navigation"
         className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#E6D9BF] bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_18px_rgba(31,24,21,0.06)] backdrop-blur lg:hidden"
@@ -238,11 +229,7 @@ export default function App() {
                   active ? "text-[#821912]" : "text-[#6E5C4F]"
                 }`}
               >
-                <span
-                  className={`flex h-7 w-11 items-center justify-center rounded-full transition ${
-                    active ? "bg-[#FDF2DF] text-[#821912]" : ""
-                  }`}
-                >
+                <span className={`flex h-7 w-11 items-center justify-center rounded-full transition ${active ? "bg-[#FDF2DF] text-[#821912]" : ""}`}>
                   <Icon className="h-[18px] w-[18px]" />
                 </span>
                 <span className="truncate">{tab.shortLabel}</span>
@@ -257,26 +244,15 @@ export default function App() {
               isMoreActive ? "text-[#821912]" : "text-[#6E5C4F]"
             }`}
           >
-            <span
-              className={`flex h-7 w-11 items-center justify-center rounded-full transition ${
-                isMoreActive ? "bg-[#FDF2DF] text-[#821912]" : ""
-              }`}
-            >
+            <span className={`flex h-7 w-11 items-center justify-center rounded-full transition ${isMoreActive ? "bg-[#FDF2DF] text-[#821912]" : ""}`}>
               <LayoutGrid className="h-[18px] w-[18px]" />
             </span>
-            <span className="truncate">
-              {isMoreActive ? TABS.find((t) => t.key === view)?.shortLabel : "Modules"}
-            </span>
+            <span className="truncate">{isMoreActive ? TABS.find((t) => t.key === view)?.shortLabel : "Modules"}</span>
           </button>
         </div>
       </nav>
 
-      <MobileSheet
-        open={moreOpen}
-        onClose={() => setMoreOpen(false)}
-        title="Electoral Modules"
-        subtitle={`Current scope: ${scopeBadgeText}`}
-      >
+      <MobileSheet open={moreOpen} onClose={() => setMoreOpen(false)} title="Electoral Modules" subtitle={`Current scope: ${scopeBadgeText}`}>
         <div className="grid grid-cols-2 gap-2.5">
           {TABS.filter((t) => MORE_MOBILE_KEYS.includes(t.key)).map((t) => {
             const Icon = t.icon;
@@ -290,9 +266,7 @@ export default function App() {
                   setMoreOpen(false);
                 }}
                 className={`flex min-h-[84px] flex-col items-start justify-between rounded-2xl border p-3.5 text-left transition ${
-                  active
-                    ? "border-[#821912] bg-[#FDF2DF] text-[#821912]"
-                    : "border-[#E8DBC2] bg-white text-[#1F1815] active:bg-[#FAF4E8]"
+                  active ? "border-[#821912] bg-[#FDF2DF] text-[#821912]" : "border-[#E8DBC2] bg-white text-[#1F1815] active:bg-[#FAF4E8]"
                 }`}
               >
                 <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-[#821912] text-white" : "bg-[#FAF4E8] text-[#821912]"}`}>

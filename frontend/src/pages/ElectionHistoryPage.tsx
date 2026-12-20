@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
+import { Box, TrendingUp } from "lucide-react";
 import { apiGet, toQueryParams } from "../api/client";
-import { EChartBox, useIsCompactViewport } from "../components/EChartCard";
+import { EChartBox, hasWebGLSupport, useIsCompactViewport } from "../components/EChartCard";
 import { Card, KpiCard, SimpleTable, TakeawayBar } from "../components/UiParts";
 import type { FilterOptions, GlobalFilters } from "../types";
 
@@ -52,7 +53,31 @@ interface ElectionDetailResponse {
   trend: { year: number; election_type: string; label: string; party: string; vote_share_pct: number; total_votes: number }[];
   parties_present: string[];
   booth_results: Record<string, unknown>[];
+  booth_scatter: {
+    part_no: number;
+    polling_station_name: string;
+    total_voters: number;
+    obc_pct: number;
+    muslim_pct: number;
+    sc_pct: number;
+    general_pct: number;
+    youth_18_25_pct: number;
+    dominant_caste: string;
+    winner_party: string;
+    margin_pct: number;
+    turnout_pct: number;
+    focus_party_pct: number;
+  }[];
+  focus_party: string;
   overlay: { metric: string; rows: { tier: string; tier_num: number; party: string; avg_vote_share_pct: number; booths_count: number }[] };
+}
+
+interface SankeyResponse {
+  years: number[];
+  nodes: { name: string }[];
+  links: { source: string; target: string; value: number }[];
+  retained_booths: number;
+  flipped_booths: number;
 }
 
 interface SwingResponse {
@@ -66,12 +91,24 @@ interface SwingResponse {
 }
 
 const OVERLAY_METRICS = [
-  { value: "obc_pct", label: "OBC Voter Share" },
-  { value: "muslim_pct", label: "Muslim Voter Share" },
-  { value: "sc_pct", label: "SC Voter Share" },
-  { value: "general_pct", label: "General Voter Share" },
-  { value: "youth_18_25_pct", label: "Youth (18–25) Share" },
+  { value: "obc_pct", label: "OBC Voter Share %" },
+  { value: "muslim_pct", label: "Muslim Voter Share %" },
+  { value: "sc_pct", label: "SC Voter Share %" },
+  { value: "general_pct", label: "General Voter Share %" },
+  { value: "youth_18_25_pct", label: "Youth (18–25) Share %" },
 ];
+
+const PARTY_COLORS: Record<string, string> = {
+  BJP: "#EA580C",
+  SP: "#DC2626",
+  BSP: "#2563EB",
+  INC: "#0284C7",
+  "AD(S)": "#D97706",
+  AD: "#D97706",
+  SBSP: "#CA8A04",
+  NISHAD: "#9333EA",
+  JDL: "#6D28D9",
+};
 
 export function ElectionHistoryPage({
   filters,
@@ -86,14 +123,17 @@ export function ElectionHistoryPage({
   const [scorecard, setScorecard] = useState<ScorecardRow[]>([]);
   const [selectedAc, setSelectedAc] = useState<number>(filters.ac_no || 256);
   const [year, setYear] = useState<number | undefined>(undefined);
-  const [overlayMetric, setOverlayMetric] = useState("obc_pct");
+  const [overlayMetric, setOverlayMetric] = useState<"obc_pct" | "muslim_pct" | "sc_pct" | "general_pct" | "youth_18_25_pct">("obc_pct");
+  const [trendMode, setTrendMode] = useState<"2d" | "3d">("2d");
   const [boothSort, setBoothSort] = useState("margin_votes");
   const [boothOrder, setBoothOrder] = useState<"asc" | "desc">("asc");
   const [winnerFilter, setWinnerFilter] = useState("");
   const [detail, setDetail] = useState<ElectionDetailResponse | null>(null);
+  const [sankey, setSankey] = useState<SankeyResponse | null>(null);
   const [swingParty, setSwingParty] = useState("SP");
   const [swing, setSwing] = useState<SwingResponse | null>(null);
   const compact = useIsCompactViewport(640);
+  const webglOk = useMemo(() => hasWebGLSupport(), []);
 
   useEffect(() => {
     if (filters.ac_no !== undefined) {
@@ -106,19 +146,16 @@ export function ElectionHistoryPage({
   }, [filters.ac_no, acOptions, selectedAc]);
 
   useEffect(() => {
-    const qs = toQueryParams(
-      { district: filters.district, pc_name: filters.pc_name, ac_no: filters.ac_no, ac_nos: filters.ac_nos },
-      { election_type: elecType },
-    );
+    const qs = toQueryParams(filters, { election_type: elecType }, { boothOnly: true });
     apiGet<{ constituencies: ScorecardRow[] }>(`/api/elections/scorecard${qs}`)
       .then((res) => setScorecard(res.constituencies))
       .catch(() => setScorecard([]));
-  }, [filters.district, filters.pc_name, filters.ac_no, filters.ac_nos, elecType]);
+  }, [filters, elecType]);
 
   useEffect(() => {
     if (!selectedAc) return;
-    const qs = toQueryParams(
-      {},
+    const qsDetail = toQueryParams(
+      filters,
       {
         year,
         booth_sort: boothSort,
@@ -126,11 +163,17 @@ export function ElectionHistoryPage({
         winner_party: winnerFilter || undefined,
         overlay_metric: overlayMetric,
       },
+      { boothOnly: true },
     );
-    apiGet<ElectionDetailResponse>(`/api/elections/${selectedAc}${qs}`)
+    apiGet<ElectionDetailResponse>(`/api/elections/${selectedAc}${qsDetail}`)
       .then(setDetail)
       .catch(() => setDetail(null));
-  }, [selectedAc, year, boothSort, boothOrder, winnerFilter, overlayMetric]);
+
+    const qsSankey = toQueryParams(filters, { election_type: elecType }, { boothOnly: true });
+    apiGet<SankeyResponse>(`/api/elections/${selectedAc}/sankey${qsSankey}`)
+      .then(setSankey)
+      .catch(() => setSankey(null));
+  }, [selectedAc, year, boothSort, boothOrder, winnerFilter, overlayMetric, elecType, filters]);
 
   useEffect(() => {
     if (!selectedAc) return;
@@ -139,10 +182,33 @@ export function ElectionHistoryPage({
       .catch(() => setSwing(null));
   }, [selectedAc, swingParty]);
 
-  const trendOption: EChartsOption = useMemo(() => {
+  const trendOption = useMemo<Record<string, unknown>>(() => {
     if (!detail) return {};
     const labels = Array.from(new Set(detail.trend.map((t) => t.label)));
     const parties = Array.from(new Set(detail.trend.map((t) => t.party)));
+
+    if (trendMode === "3d" && webglOk) {
+      const barData: { value: [number, number, number]; party: string; lbl: string }[] = [];
+      labels.forEach((lb, xi) => {
+        parties.forEach((pt, yi) => {
+          const hit = detail.trend.find((t) => t.label === lb && t.party === pt);
+          barData.push({ value: [xi, yi, hit?.vote_share_pct ?? 0], party: pt, lbl: lb });
+        });
+      });
+      return {
+        tooltip: {
+          formatter: (p: { value: [number, number, number]; data?: { party: string; lbl: string } }) =>
+            `<b>${p.data?.party}</b> · ${p.data?.lbl}<br/>Vote Share: <b>${p.value[2]}%</b>`,
+        },
+        visualMap: { max: 60, min: 0, inRange: { color: ["#FEF3C7", "#D97706", "#821912"] }, right: 8, top: 10 },
+        xAxis3D: { type: "category", data: labels, name: "Election" },
+        yAxis3D: { type: "category", data: parties, name: "Party" },
+        zAxis3D: { type: "value", name: "Vote %" },
+        grid3D: { boxWidth: 140, boxDepth: 85, boxHeight: 75, viewControl: { distance: 225, alpha: 24, beta: 36 } },
+        series: [{ type: "bar3D", data: barData, shading: "lambert" }],
+      };
+    }
+
     return {
       tooltip: { trigger: "axis" },
       legend: { bottom: 0, textStyle: { color: "#5C4E45", fontSize: compact ? 10.5 : 12 } },
@@ -154,30 +220,84 @@ export function ElectionHistoryPage({
         type: "line",
         smooth: true,
         symbolSize: 8,
+        itemStyle: { color: PARTY_COLORS[p.toUpperCase()] },
         data: labels.map((lb) => detail.trend.find((t) => t.label === lb && t.party === p)?.vote_share_pct ?? null),
       })),
     };
-  }, [detail, compact]);
+  }, [detail, trendMode, webglOk, compact]);
 
-  const overlayOption: EChartsOption = useMemo(() => {
-    if (!detail) return {};
-    const tiers = ["Low Share Booths", "Medium Share Booths", "High Share Booths"];
-    const shortTiers = compact ? ["Low", "Medium", "High"] : tiers;
-    const parties = Array.from(new Set(detail.overlay.rows.map((r) => r.party)));
+  const sankeyOption: EChartsOption = useMemo(() => {
+    if (!sankey || sankey.links.length === 0) return {};
     return {
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-      legend: { bottom: 0, textStyle: { color: "#5C4E45", fontSize: compact ? 10.5 : 12 } },
-      grid: { left: 8, right: 12, top: 18, bottom: 44, containLabel: true },
-      xAxis: { type: "category", data: shortTiers, axisLabel: { color: "#2D201B", fontSize: compact ? 11 : 12 } },
-      yAxis: { type: "value", axisLabel: { color: "#6E5C4F", fontSize: compact ? 10 : 11, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#F4ECDC" } } },
-      series: parties.map((p) => ({
-        name: p,
-        type: "bar",
-        data: tiers.map((t) => detail.overlay.rows.find((r) => r.tier === t && r.party === p)?.avg_vote_share_pct ?? 0),
-        label: { show: !compact, position: "top", formatter: "{c}%", fontSize: 10.5, color: "#1F1815" },
-      })),
+      tooltip: { trigger: "item", triggerOn: "mousemove", formatter: "{b}: {c} booths" },
+      series: [
+        {
+          type: "sankey",
+          emphasis: { focus: "adjacency" },
+          nodeAlign: "left",
+          lineStyle: { color: "source", curveness: 0.45, opacity: 0.45 },
+          label: { color: "#1F1815", fontSize: compact ? 10 : 11.5, fontWeight: 600 },
+          data: sankey.nodes.map((n) => {
+            const p = n.name.split(": ")[1]?.toUpperCase() || "";
+            return { name: n.name, itemStyle: { color: PARTY_COLORS[p] || "#64748B", borderColor: "#FFFDF8" } };
+          }),
+          links: sankey.links,
+        },
+      ],
     };
-  }, [detail, compact]);
+  }, [sankey, compact]);
+
+  const scatterOption: EChartsOption = useMemo(() => {
+    if (!detail || !detail.booth_scatter?.length) return {};
+    const rows = detail.booth_scatter;
+    const mLbl = OVERLAY_METRICS.find((m) => m.value === overlayMetric)?.label || overlayMetric;
+    const xs = rows.map((r) => Number(r[overlayMetric] || 0));
+    const ys = rows.map((r) => Number(r.focus_party_pct || 0));
+    const n = rows.length;
+    const mx = xs.reduce((a, b) => a + b, 0) / n;
+    const my = ys.reduce((a, b) => a + b, 0) / n;
+    const num = xs.reduce((s, x, i) => s + (x - mx) * (ys[i] - my), 0);
+    const den = xs.reduce((s, x) => s + (x - mx) ** 2, 0) || 1;
+    const slope = num / den;
+    const intercept = my - slope * mx;
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+
+    return {
+      tooltip: {
+        trigger: "item",
+        formatter: (p: unknown) => {
+          const r = (p as { data?: { row?: ElectionDetailResponse["booth_scatter"][0] } }).data?.row;
+          return r
+            ? `<b>Booth #${r.part_no}</b> · ${r.polling_station_name}<br/>${mLbl}: <b>${r[overlayMetric]}%</b><br/>${detail.focus_party} Share: <b>${r.focus_party_pct}%</b> · Winner: ${r.winner_party}<br/>Turnout: ${r.turnout_pct}% · Top Caste: ${r.dominant_caste}`
+            : "";
+        },
+      },
+      grid: { left: 12, right: 18, top: 18, bottom: 28, containLabel: true },
+      xAxis: { type: "value", name: mLbl, nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: "#F4ECDC" } } },
+      yAxis: { type: "value", name: `${detail.focus_party} Vote %`, splitLine: { lineStyle: { color: "#F4ECDC" } } },
+      series: [
+        {
+          type: "scatter",
+          data: rows.map((r) => ({
+            value: [Number(r[overlayMetric] || 0), Number(r.focus_party_pct || 0)],
+            row: r,
+            symbolSize: Math.max(6, Math.min(15, Math.sqrt(r.total_voters) * 0.35)),
+            itemStyle: { color: PARTY_COLORS[String(r.winner_party).toUpperCase()] || "#64748B", opacity: 0.72 },
+          })),
+        },
+        {
+          type: "line",
+          showSymbol: false,
+          lineStyle: { color: "#1F1815", width: 2, type: "dashed" },
+          data: [
+            [minX, Number((slope * minX + intercept).toFixed(1))],
+            [maxX, Number((slope * maxX + intercept).toFixed(1))],
+          ],
+        },
+      ],
+    };
+  }, [detail, overlayMetric]);
 
   const se = detail?.selected_election;
   const selectCls =
@@ -187,7 +307,7 @@ export function ElectionHistoryPage({
     <div className="space-y-4 sm:space-y-5">
       <Card
         title="Multi-Constituency Form 20 Scorecard"
-        subtitle="Latest verified Form 20 results sorted by closest winning margin (tap any seat to inspect)"
+        subtitle="Filtered verified Form 20 results sorted by closest winning margin (tap any seat to inspect)"
         rightSlot={
           <div className="flex w-full rounded-xl border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 sm:w-auto sm:rounded-lg">
             {(["VS", "LS"] as const).map((t) => (
@@ -207,40 +327,16 @@ export function ElectionHistoryPage({
       >
         <SimpleTable
           rows={scorecard}
-          maxHeight={280}
+          maxHeight={260}
           onRowClick={(r) => {
             setSelectedAc(Number(r.ac_no));
             setYear(undefined);
             onSelectAc(Number(r.ac_no), String(r.ac_name));
           }}
-          mobileCard={(r) => (
-            <div className="space-y-1.5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-[#1F1815]">
-                    {String(r.ac_no)} · {String(r.ac_name)}
-                  </div>
-                  <div className="text-xs text-[#6E5C4F]">
-                    {String(r.district)} · {String(r.year)} · Turnout {String(r.turnout_pct)}%
-                  </div>
-                </div>
-                <span className="shrink-0 rounded-lg bg-[#FDF2DF] px-2 py-0.5 text-xs font-bold text-[#821912]">
-                  {String(r.winner_party)} ({String(r.winner_pct)}%)
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-xs text-[#5C4E45]">
-                <span className="truncate">{String(r.winner_name)}</span>
-                <span className="shrink-0 font-semibold text-[#1F1815]">
-                  +{Number(r.margin_votes || 0).toLocaleString("en-IN")} vs {String(r.runner_up_party)}
-                </span>
-              </div>
-            </div>
-          )}
           columns={[
             { key: "ac_no", label: "AC", format: (v, r) => `${v} · ${r.ac_name}` },
             { key: "district", label: "District" },
             { key: "year", label: "Year" },
-            { key: "booths_extracted", label: "Booths", align: "right" },
             { key: "turnout_pct", label: "Turnout %", align: "right", format: (v) => `${v}%` },
             { key: "winner_party", label: "Winner Party" },
             { key: "winner_name", label: "Winner" },
@@ -268,66 +364,68 @@ export function ElectionHistoryPage({
                 className={selectCls}
               >
                 {acOptions.map((a) => (
-                  <option key={a.ac_no} value={a.ac_no}>
-                    AC {a.ac_no} · {a.ac_name}
-                  </option>
+                  <option key={a.ac_no} value={a.ac_no}>AC {a.ac_no} · {a.ac_name}</option>
                 ))}
               </select>
-              <select
-                value={detail.selected_year}
-                onChange={(e) => setYear(Number(e.target.value))}
-                className={selectCls}
-              >
+              <select value={detail.selected_year} onChange={(e) => setYear(Number(e.target.value))} className={selectCls}>
                 {detail.available_elections.map((el) => (
-                  <option key={`${el.year}-${el.election_type}`} value={el.year}>
-                    {el.year} ({el.election_type})
-                  </option>
+                  <option key={`${el.year}-${el.election_type}`} value={el.year}>{el.year} ({el.election_type})</option>
                 ))}
               </select>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
-            <KpiCard
-              label="Winner"
-              value={se.winner_party}
-              sub={`${se.winner_name} · ${se.winner_pct}% (${se.winner_votes.toLocaleString("en-IN")})`}
-            />
-            <KpiCard
-              label="Margin"
-              value={`${se.margin_votes.toLocaleString("en-IN")}`}
-              sub={`${se.margin_pct}% ahead of ${se.runner_up_party}`}
-            />
-            <KpiCard
-              label="Turnout"
-              value={`${se.turnout_pct}%`}
-              sub={`${se.booths_extracted} booths · ${se.arithmetic_pass_pct}% ok`}
-            />
-            <KpiCard
-              label="Close Booths"
-              value={`${detail.close_booths_count}`}
-              sub="Decided by ≤25 votes"
-            />
+            <KpiCard label="Winner" value={se.winner_party} sub={`${se.winner_name} · ${se.winner_pct}% (${se.winner_votes.toLocaleString("en-IN")})`} />
+            <KpiCard label="Margin" value={`${se.margin_votes.toLocaleString("en-IN")}`} sub={`${se.margin_pct}% ahead of ${se.runner_up_party}`} />
+            <KpiCard label="Turnout" value={`${se.turnout_pct}%`} sub={`${se.booths_extracted} booths · ${se.arithmetic_pass_pct}% ok`} />
+            <KpiCard label="Booth Transitions" value={sankey ? `${sankey.flipped_booths} flipped` : `${detail.close_booths_count} close`} sub={sankey ? `${sankey.retained_booths} retained last cycle` : "Decided by <=25 votes"} />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-2">
-            <Card title="Party Vote Share Trend" subtitle="How major parties moved from 2012 to 2024">
-              <EChartBox option={trendOption} height={320} mobileHeight={260} />
-            </Card>
+          {sankey && sankey.links.length > 0 && (
             <Card
-              title="Demographics vs Voting Overlay"
-              subtitle="Party share across Low / Medium / High booth tiers"
+              title={`Booth Winner Transfer Sankey (${sankey.years.join(" → ")})`}
+              subtitle={`Traces how individual polling booths shifted or stayed loyal across ${elecType} cycles (${sankey.retained_booths} retained, ${sankey.flipped_booths} flipped last cycle)`}
+            >
+              <EChartBox option={sankeyOption} height={310} mobileHeight={250} />
+            </Card>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-2">
+            <Card
+              title="Party Vote Share Trend"
+              subtitle="Historical trajectory across Vidhan Sabha & Lok Sabha cycles"
               rightSlot={
-                <select value={overlayMetric} onChange={(e) => setOverlayMetric(e.target.value)} className={`w-full sm:w-auto ${selectCls}`}>
-                  {OVERLAY_METRICS.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
+                webglOk && !compact ? (
+                  <div className="inline-flex rounded-lg border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 text-xs">
+                    {(["2d", "3d"] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setTrendMode(m)}
+                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-bold ${trendMode === m ? "bg-[#821912] text-white" : "text-[#5C4E45]"}`}
+                      >
+                        {m === "2d" ? <TrendingUp className="h-3.5 w-3.5" /> : <Box className="h-3.5 w-3.5" />}
+                        {m.toUpperCase()}
+                      </button>
+                    ))}
+                  </div>
+                ) : undefined
+              }
+            >
+              <EChartBox option={trendOption} height={330} mobileHeight={260} />
+            </Card>
+
+            <Card
+              title={`Booth Regression: ${detail.focus_party} Vote % vs. Demographics`}
+              subtitle="Each dot is a polling booth (scoped to active Block/Tehsil/Margin filters) with linear trendline"
+              rightSlot={
+                <select value={overlayMetric} onChange={(e) => setOverlayMetric(e.target.value as typeof overlayMetric)} className={`w-full sm:w-auto ${selectCls}`}>
+                  {OVERLAY_METRICS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                 </select>
               }
             >
-              <EChartBox option={overlayOption} height={320} mobileHeight={260} />
+              <EChartBox option={scatterOption} height={330} mobileHeight={260} />
             </Card>
           </div>
 
@@ -337,20 +435,6 @@ export function ElectionHistoryPage({
                 <SimpleTable
                   maxHeight={320}
                   rows={se.standings}
-                  mobileCard={(st) => (
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <div className="min-w-0">
-                        <div className="truncate font-bold text-[#1F1815]">
-                          #{String(st.rank)} · {String(st.candidate_name)}
-                        </div>
-                        <div className="text-[#6E5C4F]">{String(st.party)}</div>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <div className="font-bold text-[#821912]">{String(st.vote_share_pct)}%</div>
-                        <div className="text-[11px] text-[#6E5C4F]">{Number(st.total_votes || 0).toLocaleString("en-IN")}</div>
-                      </div>
-                    </div>
-                  )}
                   columns={[
                     { key: "rank", label: "#" },
                     { key: "candidate_name", label: "Candidate" },
@@ -364,19 +448,16 @@ export function ElectionHistoryPage({
             <div className="xl:col-span-7">
               <Card
                 title={`Booth-Level Results (${se.year})`}
-                subtitle="Top 50 booths for chosen sort order"
+                subtitle={`Showing ${detail.booth_results.length} matching booths`}
                 rightSlot={
                   <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                     <select value={winnerFilter} onChange={(e) => setWinnerFilter(e.target.value)} className={`col-span-2 sm:col-span-1 ${selectCls}`}>
                       <option value="">All Winning Parties</option>
-                      {detail.parties_present.map((p) => (
-                        <option key={p} value={p}>
-                          Won by {p}
-                        </option>
-                      ))}
+                      {detail.parties_present.map((p) => <option key={p} value={p}>Won by {p}</option>)}
                     </select>
                     <select value={boothSort} onChange={(e) => setBoothSort(e.target.value)} className={selectCls}>
                       <option value="margin_votes">Margin (Votes)</option>
+                      <option value="margin_pct">Margin %</option>
                       <option value="winner_pct">Winner Share %</option>
                       <option value="turnout_pct">Turnout %</option>
                       <option value="nota_votes">NOTA Votes</option>
@@ -391,21 +472,6 @@ export function ElectionHistoryPage({
                 <SimpleTable
                   maxHeight={320}
                   rows={detail.booth_results}
-                  mobileCard={(b) => (
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <div className="min-w-0">
-                        <div className="truncate font-bold text-[#1F1815]">
-                          Booth #{String(b.part_no)} · {String(b.polling_station_name)}
-                        </div>
-                        <div className="text-[#6E5C4F]">
-                          Turnout {String(b.turnout_pct)}% · 2nd: {String(b.runner_up_party)} · Margin {String(b.margin_votes)}
-                        </div>
-                      </div>
-                      <span className="shrink-0 rounded bg-[#FDF2DF] px-2 py-0.5 font-bold text-[#821912]">
-                        {String(b.winner_party)} {String(b.winner_pct)}%
-                      </span>
-                    </div>
-                  )}
                   columns={[
                     { key: "part_no", label: "Booth", align: "right" },
                     { key: "polling_station_name", label: "Polling Station" },
@@ -426,11 +492,7 @@ export function ElectionHistoryPage({
               subtitle={`Matched ${swing.matched_booths} booths · Avg swing: ${swing.avg_swing_pct >= 0 ? "+" : ""}${swing.avg_swing_pct}%`}
               rightSlot={
                 <select value={swingParty} onChange={(e) => setSwingParty(e.target.value)} className={`w-full sm:w-auto ${selectCls}`}>
-                  {["SP", "BJP", "BSP", "INC"].map((p) => (
-                    <option key={p} value={p}>
-                      Track {p} Swing
-                    </option>
-                  ))}
+                  {["SP", "BJP", "BSP", "INC"].map((p) => <option key={p} value={p}>Track {p} Swing</option>)}
                 </select>
               }
             >
@@ -442,32 +504,12 @@ export function ElectionHistoryPage({
                 <SimpleTable
                   maxHeight={280}
                   rows={swing.top_gains}
-                  mobileCard={(sw) => (
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <div className="min-w-0">
-                        <div className="truncate font-bold text-[#1F1815]">
-                          Booth #{String(sw.part_no)} · {String(sw.polling_station_name)}
-                        </div>
-                        <div className="text-[#6E5C4F]">
-                          2017: {String(sw.pct_from)}% → 2022: {String(sw.pct_to)}%
-                        </div>
-                      </div>
-                      <span className="shrink-0 rounded-lg bg-[#FDF2DF] px-2 py-0.5 font-bold text-[#821912]">
-                        {Number(sw.swing_pct) >= 0 ? "+" : ""}{String(sw.swing_pct)}%
-                      </span>
-                    </div>
-                  )}
                   columns={[
                     { key: "part_no", label: "Booth", align: "right" },
                     { key: "polling_station_name", label: "Polling Station" },
                     { key: "pct_from", label: "2017 %", align: "right", format: (v) => `${v}%` },
                     { key: "pct_to", label: "2022 %", align: "right", format: (v) => `${v}%` },
-                    {
-                      key: "swing_pct",
-                      label: "Swing",
-                      align: "right",
-                      format: (v) => `${Number(v) >= 0 ? "+" : ""}${v}%`,
-                    },
+                    { key: "swing_pct", label: "Swing", align: "right", format: (v) => `${Number(v) >= 0 ? "+" : ""}${v}%` },
                   ]}
                 />
               </div>

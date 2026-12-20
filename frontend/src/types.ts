@@ -9,16 +9,85 @@ export type ViewKey =
   | "arjun";
 
 export interface GlobalFilters {
+  // Multi-select & cascading geography
   district?: string;
+  districts?: string[];
   pc_name?: string;
+  pcs?: string[];
   ac_no?: number;
   ac_nos?: number[];
   ac_name?: string;
   tehsil?: string;
+  tehsils?: string[];
   urban_rural?: string;
   block?: string;
+  blocks?: string[];
   ward?: string;
+  wards?: string[];
+  panchayat?: string;
+  panchayats?: string[];
+  pin_codes?: string[];
   part_no?: number;
+  part_nos?: number[];
+  section_names?: string[];
+
+  // Booth & Form 20 election filters
+  dominant_castes?: string[];
+  election_year?: number;
+  election_type?: "VS" | "LS";
+  winner_parties?: string[];
+  min_margin?: number;
+  max_margin?: number;
+  min_turnout?: number;
+  close_only?: boolean;
+  min_obc?: number;
+  min_muslim?: number;
+  min_sc?: number;
+  min_youth?: number;
+
+  // Voter & Household demographic filters
+  religions?: string[];
+  social_categories?: string[];
+  castes?: string[];
+  caste_sources?: string[];
+  genders?: string[];
+  min_age?: number;
+  max_age?: number;
+  min_house_size?: number;
+  max_house_size?: number;
+}
+
+export interface FacetItem {
+  value: string;
+  booths?: number;
+  voters?: number;
+  social_category?: string;
+}
+
+export interface DynamicFacets {
+  districts: FacetItem[];
+  pcs: FacetItem[];
+  acs: { ac_no: number; ac_name: string; district: string; pc_name: string; booths: number; voters: number }[];
+  tehsils: FacetItem[];
+  blocks: FacetItem[];
+  panchayats: FacetItem[];
+  wards: FacetItem[];
+  pin_codes: FacetItem[];
+  dominant_castes: FacetItem[];
+  parties: FacetItem[];
+  years: { year: number; election_type: string }[];
+  sections: FacetItem[];
+  booths: { ac_no: number; part_no: number; polling_station_name: string; total_voters: number }[];
+  summary: {
+    matching_booths: number;
+    matching_voters: number;
+    min_obc: number | null;
+    max_obc: number | null;
+    min_muslim: number | null;
+    max_muslim: number | null;
+    min_youth: number | null;
+    max_youth: number | null;
+  };
 }
 
 export interface PrayaganchalSeat {
@@ -70,6 +139,7 @@ export interface FilterOptions {
   blocks: string[];
   wards: string[];
   panchayats: string[];
+  pin_codes?: string[];
   booths: { part_no: number; polling_station_name: string }[];
 }
 
@@ -109,5 +179,7 @@ export interface AgentResult {
   charts: AgentChartSpec[];
   exports: AgentExport[];
   sources: AgentSource[];
-  filters?: { district?: string | null; ac_no?: number | null; target_view?: ViewKey } | null;
+  filters?: { district?: string | null; ac_no?: number | null; target_view?: ViewKey };
+  steps_count: number;
+  model_used: string;
 }

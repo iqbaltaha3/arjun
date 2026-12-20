@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Download, Search, SlidersHorizontal, UserRound } from "lucide-react";
+import { Download, Search, UserRound } from "lucide-react";
 import { apiGet, toQueryParams } from "../api/client";
 import { Card, MobileSheet, SimpleTable } from "../components/UiParts";
 import type { GlobalFilters } from "../types";
@@ -30,46 +30,53 @@ interface VoterRecord {
   [key: string]: unknown;
 }
 
+interface SearchSummary {
+  returned: number;
+  male: number;
+  female: number;
+  hindu: number;
+  muslim: number;
+  undetermined: number;
+  avg_age: number;
+}
+
 export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
   const [query, setQuery] = useState("");
   const [field, setField] = useState<"all" | "epic" | "name" | "relative" | "house" | "serial">("all");
-  const [religion, setReligion] = useState("");
-  const [category, setCategory] = useState("");
-  const [gender, setGender] = useState("");
-  const [caste, setCaste] = useState("");
-  const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [voters, setVoters] = useState<VoterRecord[]>([]);
+  const [summary, setSummary] = useState<SearchSummary | null>(null);
   const [activeVoter, setActiveVoter] = useState<VoterRecord | null>(null);
   const [coResidents, setCoResidents] = useState<Record<string, unknown>[]>([]);
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errMsg, setErrMsg] = useState("");
 
   const runSearch = () => {
     setLoading(true);
-    const qs = toQueryParams(
-      { ac_no: filters.ac_no, ac_nos: filters.ac_nos, part_no: filters.part_no },
-      {
-        q: query.trim() || undefined,
-        field,
-        religion: religion || undefined,
-        social_category: category || undefined,
-        gender: gender || undefined,
-        caste: caste.trim() || undefined,
-        limit: 150,
-      },
-    );
-    apiGet<{ count: number; voters: VoterRecord[] }>(`/api/voters/search${qs}`)
+    setErrMsg("");
+    const qs = toQueryParams(filters, { q: query.trim() || undefined, field, limit: 200 });
+    apiGet<{ count: number; summary?: SearchSummary; voters: VoterRecord[] }>(`/api/voters/search${qs}`)
       .then((res) => {
         setVoters(res.voters);
+        setSummary(res.summary || null);
         setActiveVoter(res.voters[0] || null);
       })
-      .catch(() => setVoters([]))
+      .catch((e: Error) => {
+        setVoters([]);
+        setSummary(null);
+        try {
+          const parsed = JSON.parse(e.message) as { detail?: string };
+          setErrMsg(parsed.detail || "");
+        } catch {
+          setErrMsg("");
+        }
+      })
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
     runSearch();
-  }, [filters.ac_no, filters.ac_nos, filters.part_no]);
+  }, [filters]);
 
   useEffect(() => {
     if (!activeVoter || !activeVoter.house_key) {
@@ -85,16 +92,7 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
 
   const exportUrl = (pannaSorted: boolean) => {
     const base = (import.meta.env.VITE_API_BASE_URL as string | undefined) || "";
-    const qs = toQueryParams(
-      { ac_no: filters.ac_no, ac_nos: filters.ac_nos, part_no: filters.part_no },
-      {
-        religion: religion || undefined,
-        social_category: category || undefined,
-        gender: gender || undefined,
-        caste: caste.trim() || undefined,
-        panna_sorted: pannaSorted ? "true" : "false",
-      },
-    );
+    const qs = toQueryParams(filters, { panna_sorted: pannaSorted ? "true" : "false" });
     return `${base}/api/voters/export.csv${qs}`;
   };
 
@@ -118,9 +116,7 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
         <div className="grid grid-cols-2 gap-2.5 text-xs">
           <div className="rounded-xl border border-[#EFE5D1] bg-white p-2.5">
             <div className="text-[#7A6657]">Age &amp; Gender</div>
-            <div className="font-semibold text-[#1F1815]">
-              {activeVoter.age} yrs · {activeVoter.gender}
-            </div>
+            <div className="font-semibold text-[#1F1815]">{activeVoter.age} yrs · {activeVoter.gender}</div>
           </div>
           <div className="rounded-xl border border-[#EFE5D1] bg-white p-2.5">
             <div className="text-[#7A6657]">{activeVoter.relation_type || "Relative"}</div>
@@ -128,12 +124,10 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
           </div>
           <div className="rounded-xl border border-[#EFE5D1] bg-white p-2.5">
             <div className="text-[#7A6657]">Religion &amp; Category</div>
-            <div className="font-semibold text-[#1F1815]">
-              {activeVoter.religion} · {activeVoter.social_category}
-            </div>
+            <div className="font-semibold text-[#1F1815]">{activeVoter.religion} · {activeVoter.social_category}</div>
           </div>
           <div className="rounded-xl border border-[#EFE5D1] bg-white p-2.5">
-            <div className="text-[#7A6657]">Inferred Caste</div>
+            <div className="text-[#7A6657]">Caste ({activeVoter.caste_source})</div>
             <div className="font-semibold text-[#1F1815]">{activeVoter.caste}</div>
           </div>
           <div className="col-span-2 rounded-xl border border-[#EFE5D1] bg-white p-2.5">
@@ -152,22 +146,6 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
     <SimpleTable
       maxHeight={300}
       rows={coResidents}
-      mobileCard={(m) => (
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <div>
-            <div className="font-bold text-[#1F1815]">
-              Sr# {String(m.serial_no)} · {String(m.name)}
-            </div>
-            <div className="text-[#6E5C4F]">
-              {String(m.age)} yrs · {String(m.gender)} · {String(m.relative_name || "")}
-            </div>
-          </div>
-          <div className="text-right">
-            <span className="rounded bg-[#FDF2DF] px-2 py-0.5 font-semibold text-[#821912]">{String(m.caste || "N/A")}</span>
-            <div className="mt-0.5 text-[10px] text-[#7A6657]">{String(m.epic_id)}</div>
-          </div>
-        </div>
-      )}
       columns={[
         { key: "serial_no", label: "Sr#", align: "right" },
         { key: "epic_id", label: "EPIC ID" },
@@ -184,19 +162,13 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
     <div className="space-y-4 sm:space-y-5">
       <Card
         title="Search Registered Voters"
-        subtitle="Lookup by EPIC ID, voter name, guardian name, house number, or serial number"
+        subtitle="Uses all active filters (District, Block, PIN, Caste, Age, Margin) + FTS5 name/EPIC lookup"
         rightSlot={
           <div className="flex flex-wrap gap-2">
-            <a
-              href={exportUrl(false)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#E2D3B8] bg-white px-3 py-1.5 text-xs font-semibold text-[#2D201B] hover:bg-[#FAF4E8]"
-            >
+            <a href={exportUrl(false)} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#E2D3B8] bg-white px-3 py-1.5 text-xs font-semibold text-[#2D201B] hover:bg-[#FAF4E8]">
               <Download className="h-3.5 w-3.5" /> Voter CSV
             </a>
-            <a
-              href={exportUrl(true)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#821912] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#6A130D]"
-            >
+            <a href={exportUrl(true)} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#821912] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#6A130D]">
               <Download className="h-3.5 w-3.5" /> Panna Walk List
             </a>
           </div>
@@ -207,148 +179,80 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
             e.preventDefault();
             runSearch();
           }}
-          className="mb-3 space-y-2.5"
+          className="mb-3 grid grid-cols-1 gap-2 md:grid-cols-12"
         >
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
-            <div className="relative md:col-span-5">
-              <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#7A6657] sm:top-2.5" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="e.g. Ramesh Yadav or AOM2346922..."
-                className="w-full rounded-xl border border-[#E2D3B8] py-2.5 pr-3 pl-9 text-base focus:border-[#821912] focus:outline-none sm:rounded-lg sm:py-2 sm:text-sm"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2 md:col-span-5 md:grid-cols-4">
-              <select value={field} onChange={(e) => setField(e.target.value as typeof field)} className={`${selectCls} md:col-span-2`}>
-                <option value="all">Smart Auto Match</option>
-                <option value="epic">EPIC / Voter ID</option>
-                <option value="name">Voter Name</option>
-                <option value="relative">Father / Husband</option>
-                <option value="house">House Number</option>
-                <option value="serial">Serial Number</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => setShowMoreFilters(!showMoreFilters)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E2D3B8] bg-[#FAF4E8] px-3 py-2 text-xs font-bold text-[#821912] md:hidden"
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" /> Filters
-              </button>
-              <select value={religion} onChange={(e) => setReligion(e.target.value)} className={`hidden md:block ${selectCls}`}>
-                <option value="">All Religions</option>
-                <option value="Hindu">Hindu</option>
-                <option value="Muslim">Muslim</option>
-              </select>
-              <select value={category} onChange={(e) => setCategory(e.target.value)} className={`hidden md:block ${selectCls}`}>
-                <option value="">Category</option>
-                <option value="General">Gen</option>
-                <option value="OBC">OBC</option>
-                <option value="SC">SC</option>
-                <option value="ST">ST</option>
-              </select>
-            </div>
-            <button
-              type="submit"
-              className="min-h-[44px] rounded-xl bg-[#821912] px-4 py-2 text-sm font-bold text-white hover:bg-[#6A130D] sm:min-h-0 sm:rounded-lg sm:text-xs md:col-span-2"
-            >
-              {loading ? "Searching..." : "Find Voters"}
-            </button>
-          </div>
-
-          <div className={`${showMoreFilters ? "grid" : "hidden md:grid"} grid-cols-2 gap-2 md:grid-cols-3`}>
-            <select value={religion} onChange={(e) => setReligion(e.target.value)} className={`md:hidden ${selectCls}`}>
-              <option value="">All Religions</option>
-              <option value="Hindu">Hindu</option>
-              <option value="Muslim">Muslim</option>
-            </select>
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className={`md:hidden ${selectCls}`}>
-              <option value="">All Categories</option>
-              <option value="General">Gen</option>
-              <option value="OBC">OBC</option>
-              <option value="SC">SC</option>
-              <option value="ST">ST</option>
-            </select>
-            <select value={gender} onChange={(e) => setGender(e.target.value)} className={selectCls}>
-              <option value="">All Genders</option>
-              <option value="Male">Male</option>
-              <option value="Female">Female</option>
-            </select>
+          <div className="relative md:col-span-6">
+            <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#7A6657] sm:top-2.5" />
             <input
               type="text"
-              value={caste}
-              onChange={(e) => setCaste(e.target.value)}
-              placeholder="Caste filter (e.g. Patel)"
-              className="rounded-xl border border-[#E2D3B8] px-3 py-2 text-base focus:border-[#821912] focus:outline-none sm:rounded-lg sm:py-1.5 sm:text-xs md:col-span-2"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="e.g. Mohammad Rizwan, AOM2346922, or House 42..."
+              className="w-full rounded-xl border border-[#E2D3B8] py-2.5 pr-3 pl-9 text-base focus:border-[#821912] focus:outline-none sm:rounded-lg sm:py-2 sm:text-sm"
             />
           </div>
+          <select value={field} onChange={(e) => setField(e.target.value as typeof field)} className={`${selectCls} md:col-span-4`}>
+            <option value="all">Smart Auto Match (Name / EPIC / House)</option>
+            <option value="epic">EPIC / Voter ID</option>
+            <option value="name">Voter Name</option>
+            <option value="relative">Father / Husband</option>
+            <option value="house">House Number</option>
+            <option value="serial">Serial Number</option>
+          </select>
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-xl bg-[#821912] px-4 py-2 text-sm font-bold text-white hover:bg-[#6A130D] sm:min-h-0 sm:rounded-lg sm:text-xs md:col-span-2"
+          >
+            {loading ? "Searching..." : "Find Voters"}
+          </button>
         </form>
 
-        <div className="mb-3 text-xs text-[#6E5C4F]">
-          Showing <strong>{voters.length}</strong> matching voters {filters.ac_no ? `in AC ${filters.ac_no}` : ""} — tap any voter to view 360° profile &amp; family
-        </div>
+        {errMsg && <div className="mb-3 rounded-xl border border-[#ECCD92] bg-[#FDF6E7] px-3 py-2 text-xs text-[#821912]">{errMsg}</div>}
+
+        {summary && summary.returned > 0 && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-[#EFE5D1] bg-[#FFFDF8] px-3 py-2 text-xs text-[#4A3B32]">
+            <span><strong>{summary.returned}</strong> shown</span>
+            <span>·</span>
+            <span>{summary.male} Male / {summary.female} Female</span>
+            <span>·</span>
+            <span>Avg age {summary.avg_age} yrs</span>
+            <span>·</span>
+            <span>Hindu {summary.hindu} · Muslim {summary.muslim}{summary.undetermined > 0 ? ` · Undet ${summary.undetermined}` : ""}</span>
+          </div>
+        )}
 
         <SimpleTable
-          maxHeight={340}
+          maxHeight={350}
           rows={voters}
           onRowClick={(r) => {
             setActiveVoter(r as unknown as VoterRecord);
             if (window.innerWidth < 1280) setMobileProfileOpen(true);
           }}
-          mobileCard={(r) => (
-            <div className="space-y-1.5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-bold text-[#1F1815]">{String(r.name)}</div>
-                  <div className="text-xs text-[#5C4E45]">
-                    {String(r.age)} yrs · {String(r.gender)} · {String(r.relative_name || "N/A")}
-                  </div>
-                </div>
-                <span className="shrink-0 rounded-lg bg-[#FDF2DF] px-2 py-0.5 text-[11px] font-bold text-[#821912]">
-                  {String(r.epic_id)}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5 text-[11px] text-[#5C4E45]">
-                <span className="rounded bg-[#FAF4E8] px-2 py-0.5 font-semibold">
-                  AC {String(r.ac_no)} · Booth #{String(r.part_no)} · Sr#{String(r.serial_no)}
-                </span>
-                <span className="rounded bg-[#FAF4E8] px-2 py-0.5">House {String(r.house_no)}</span>
-                <span className="rounded bg-[#FEF3C7] px-2 py-0.5 font-semibold text-[#92400E]">
-                  {String(r.caste)} ({String(r.social_category)})
-                </span>
-              </div>
-            </div>
-          )}
           columns={[
             { key: "ac_no", label: "AC" },
             { key: "part_no", label: "Booth", align: "right" },
             { key: "serial_no", label: "Sr#", align: "right" },
             { key: "epic_id", label: "EPIC ID" },
-            { key: "name", label: "Voter Name" },
+            { key: "name", label: "Name" },
+            { key: "relative_name", label: "Relative" },
+            { key: "house_no", label: "House" },
             { key: "age", label: "Age", align: "right" },
             { key: "gender", label: "Gender" },
-            { key: "relative_name", label: "Relative" },
-            { key: "house_no", label: "House #" },
             { key: "caste", label: "Caste" },
-            { key: "social_category", label: "Category" },
+            { key: "religion", label: "Religion" },
           ]}
         />
       </Card>
 
       {activeVoter && (
-        <div className="hidden grid-cols-1 gap-5 xl:grid xl:grid-cols-12">
+        <div className="hidden gap-5 xl:grid xl:grid-cols-12">
           <div className="xl:col-span-5">
-            <Card title="Voter 360° Profile Card" subtitle={`${activeVoter.ac_name} (AC ${activeVoter.ac_no}) · Booth #${activeVoter.part_no}`}>
+            <Card title="Voter 360° Profile" subtitle={`AC ${activeVoter.ac_no} (${activeVoter.ac_name}) · Booth #${activeVoter.part_no}`}>
               {voterProfileDetail}
             </Card>
           </div>
-
           <div className="xl:col-span-7">
-            <Card
-              title={`Co-Residents Living at House ${activeVoter.house_no}`}
-              subtitle={`${coResidents.length} registered family members at the same address`}
-            >
+            <Card title={`Household Family Tree — House ${activeVoter.house_no || "N/A"}`} subtitle={`${coResidents.length} co-residents sharing House Key '${activeVoter.house_key || "-"}'`}>
               {coResidentsTable}
             </Card>
           </div>
@@ -356,18 +260,11 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
       )}
 
       {activeVoter && (
-        <MobileSheet
-          open={mobileProfileOpen}
-          onClose={() => setMobileProfileOpen(false)}
-          title={`${activeVoter.name}`}
-          subtitle={`AC ${activeVoter.ac_no} · Booth #${activeVoter.part_no} · House ${activeVoter.house_no}`}
-        >
+        <MobileSheet open={mobileProfileOpen} onClose={() => setMobileProfileOpen(false)} title={`AC ${activeVoter.ac_no} · Booth #${activeVoter.part_no}`} subtitle={`House ${activeVoter.house_no || "N/A"} · ${activeVoter.section_name}`}>
           <div className="space-y-4">
             {voterProfileDetail}
             <div>
-              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6E5C4F]">
-                Co-Residents at House {activeVoter.house_no} ({coResidents.length})
-              </h4>
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#6E5C4F]">Co-Residents ({coResidents.length})</h4>
               {coResidentsTable}
             </div>
           </div>

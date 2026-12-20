@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { apiGet } from "../api/client";
-import { useIsCompactViewport } from "../components/EChartCard";
+import { hasWebGLSupport, useIsCompactViewport } from "../components/EChartCard";
 import { Card, MobileSheet } from "../components/UiParts";
 import type { PrayaganchalMapResponse, PrayaganchalSeat, ViewKey } from "../types";
 
@@ -26,6 +26,8 @@ type ColorLens =
   | "winner_2017"
   | "winner_2012"
   | "winner_2019_ls"
+  | "sp_swing_17_22"
+  | "bjp_swing_17_22"
   | "margin_2022"
   | "turnout_2022"
   | "dominant_caste"
@@ -41,6 +43,8 @@ const LENS_OPTIONS: { key: ColorLens; label: string; group: "Election" | "Demogr
   { key: "winner_2017", label: "2017 Vidhan Sabha Winner", group: "Election" },
   { key: "winner_2012", label: "2012 Vidhan Sabha Winner", group: "Election" },
   { key: "winner_2019_ls", label: "2019 Lok Sabha Leader", group: "Election" },
+  { key: "sp_swing_17_22", label: "SP Swing (2017 → 2022)", group: "Election" },
+  { key: "bjp_swing_17_22", label: "BJP Swing (2017 → 2022)", group: "Election" },
   { key: "margin_2022", label: "Victory Margin % (2022)", group: "Election" },
   { key: "turnout_2022", label: "Turnout % (2022)", group: "Election" },
   { key: "dominant_caste", label: "Dominant Caste (Roll)", group: "Demographics" },
@@ -116,6 +120,8 @@ export function PrayaganchalMapPage({
   const [mapFilterOpen, setMapFilterOpen] = useState(false);
   const [seatQuery, setSeatQuery] = useState("");
   const [mapZoom, setMapZoom] = useState(1.15);
+  const [dimMode, setDimMode] = useState<"2d" | "3d">("2d");
+  const webglOk = useMemo(() => hasWebGLSupport(), []);
 
   // Selected constituencies (1, 2, 3...) + focused seat preview
   const [selectedAcs, setSelectedAcs] = useState<number[]>(initialSelectedAcs);
@@ -234,6 +240,8 @@ export function PrayaganchalMapPage({
     if (lens === "winner_2012") return PARTY_COLORS[s.winner_2012_party] || "#64748b";
     if (lens === "winner_2019_ls") return PARTY_COLORS[s.winner_2019_ls_party] || "#64748b";
     if (lens === "dominant_caste") return casteColorMap[s.dominant_caste] || "#94a3b8";
+    if (lens === "sp_swing_17_22") return lerpHex(s.sp_swing_17_22 ?? 0, -8, 18, ["#ef4444", "#fde68a", "#16a34a"]);
+    if (lens === "bjp_swing_17_22") return lerpHex(s.bjp_swing_17_22 ?? 0, -8, 18, ["#ef4444", "#fde68a", "#ea580c"]);
     if (lens === "margin_2022") return lerpHex(s.margin_2022_pct, 1, 20, ["#dc2626", "#f59e0b", "#059669"]);
     if (lens === "turnout_2022") return lerpHex(s.turnout_2022_pct, 46, 66, ["#fef3c7", "#d97706", "#821912"]);
     if (lens === "obc_pct") return lerpHex(s.obc_pct, 10, 35, ["#ede9fe", "#7c3aed", "#4c1d95"]);
@@ -310,21 +318,56 @@ export function PrayaganchalMapPage({
             },
           },
       series: [
-        {
-          name: "Prayaganchal",
-          type: "map",
-          map: "prayaganchal",
-          // Avoid trapping page scroll on mobile until user explicitly zooms in
-          roam: !isTouchDevice || mapZoom > 1.25,
-          zoom: mapZoom,
-          aspectScale: 0.92,
-          emphasis: {
-            label: { show: true, color: "#1F1815", fontWeight: "bold" },
-            itemStyle: { borderColor: "#821912", borderWidth: 2.2 },
-          },
-          select: { disabled: true },
-          data: dataItems,
-        },
+        dimMode === "3d" && webglOk
+          ? ({
+              type: "map3D",
+              map: "prayaganchal",
+              boxDepth: 90,
+              boxWidth: 115,
+              regionHeight: 2.2,
+              shading: "lambert",
+              viewControl: { distance: 120, alpha: 42, beta: 8 },
+              light: { main: { intensity: 1.1, shadow: true }, ambient: { intensity: 0.4 } },
+              data: payload.seats.map((s) => {
+                const matched = matchingAcSet.has(s.ac_no);
+                const isSel = selectedSet.has(s.ac_no);
+                const metricH =
+                  lens === "turnout_2022"
+                    ? s.turnout_2022_pct / 12
+                    : lens === "obc_pct"
+                      ? s.obc_pct / 8
+                      : lens === "muslim_pct"
+                        ? s.muslim_pct / 8
+                        : lens === "youth_pct"
+                          ? s.youth_pct / 3
+                          : Math.max(1.2, (s.margin_2022_pct || 4) / 4);
+                return {
+                  name: String(s.ac_no),
+                  value: Number(s.margin_2022_pct || 0),
+                  height: isSel ? metricH + 2.5 : matched ? metricH : 1.0,
+                  seat: s,
+                  itemStyle: {
+                    color: getSeatColor(s),
+                    opacity: matched || isSel ? 0.95 : 0.35,
+                  },
+                };
+              }),
+            } as never)
+          : {
+              name: "Prayaganchal",
+              type: "map",
+              map: "prayaganchal",
+              // Avoid trapping page scroll on mobile until user explicitly zooms in
+              roam: !isTouchDevice || mapZoom > 1.25,
+              zoom: mapZoom,
+              aspectScale: 0.92,
+              emphasis: {
+                label: { show: true, color: "#1F1815", fontWeight: "bold" },
+                itemStyle: { borderColor: "#821912", borderWidth: 2.2 },
+              },
+              select: { disabled: true },
+              data: dataItems,
+            },
       ],
     };
 
@@ -336,7 +379,7 @@ export function PrayaganchalMapPage({
       setFocusedAc(id);
       setSelectedAcs((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
     });
-  }, [mapReady, payload, lens, matchingAcSet, selectedAcs, casteColorMap, isCompact, mobileMode, mapZoom]);
+  }, [mapReady, payload, lens, matchingAcSet, selectedAcs, casteColorMap, isCompact, mobileMode, mapZoom, dimMode, webglOk]);
 
   const activeSeat = seatByAc.get(focusedAc) || payload?.seats[0];
 
@@ -484,6 +527,20 @@ export function PrayaganchalMapPage({
         subtitle="Filter dynamically to recolor the region, then tap seats to combine them for deep analysis."
         rightSlot={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {webglOk && !isCompact && (
+              <div className="inline-flex rounded-lg border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 text-xs">
+                {(["2d", "3d"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setDimMode(m)}
+                    className={`rounded-md px-2.5 py-1 font-bold uppercase ${dimMode === m ? "bg-[#821912] text-white" : "text-[#5C4E45]"}`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="hidden items-center gap-1.5 rounded-lg border border-[#E8DBC2] bg-[#FAF4E8] px-2.5 py-1.5 text-xs font-semibold text-[#5C4E45] sm:inline-flex">
               <Layers className="h-3.5 w-3.5 text-[#821912]" />
               Color Map By:

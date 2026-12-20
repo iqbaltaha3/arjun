@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowRight, Download, ExternalLink, Send, Sparkles, Loader2 } from "lucide-react";
-import { streamArjunQuery } from "../api/client";
+import { streamArjunQuery, summarizeFilters } from "../api/client";
 import { buildAgentChartOption, EChartBox } from "../components/EChartCard";
 import { Card, SimpleTable } from "../components/UiParts";
 import type { AgentResult, GlobalFilters, ViewKey } from "../types";
@@ -35,16 +35,7 @@ export function ArjunAgentPage({
   const [statusMsg, setStatusMsg] = useState("");
   const [errMsg, setErrMsg] = useState("");
 
-  const scopeSummary =
-    filters.ac_nos && filters.ac_nos.length > 1
-      ? `Selected Constituencies (${filters.ac_nos.length}): AC ${filters.ac_nos.join(", ")}`
-      : filters.ac_no !== undefined
-        ? `AC ${filters.ac_no}${filters.ac_name ? ` (${filters.ac_name})` : ""}`
-        : filters.district
-          ? `District: ${filters.district}`
-          : filters.pc_name
-            ? `Lok Sabha: ${filters.pc_name}`
-            : "All 40 Prayaganchal Constituencies (Voters & Form 20)";
+  const scopeSummary = `${summarizeFilters(filters)} (Voters & Form 20)`;
 
   const askArjun = async (questionText: string) => {
     const q = questionText.trim();
