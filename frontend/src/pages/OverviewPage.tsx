@@ -242,8 +242,15 @@ export function OverviewPage({
           {String(topUnit.unit_label)} is the largest unit in the current view with{" "}
           <strong>{Number(topUnit.total_voters || 0).toLocaleString("en-IN")}</strong> voters across{" "}
           <strong>{Number(topUnit.booths || 0).toLocaleString("en-IN")}</strong> booths. Overall Hindu share is{" "}
-          <strong>{((100 * k.hindu_voters) / total).toFixed(1)}%</strong> and Muslim share is{" "}
-          <strong>{((100 * k.muslim_voters) / total).toFixed(1)}%</strong>.
+          <strong>{((100 * k.hindu_voters) / total).toFixed(1)}%</strong>, Muslim share is{" "}
+          <strong>{((100 * k.muslim_voters) / total).toFixed(1)}%</strong>
+          {total - k.hindu_voters - k.muslim_voters > 0 && (
+            <>
+              , and undetermined is{" "}
+              <strong>{((100 * Math.max(0, total - k.hindu_voters - k.muslim_voters)) / total).toFixed(1)}%</strong>
+            </>
+          )}
+          .
         </TakeawayBar>
       )}
 

@@ -27,10 +27,23 @@ HOUSE_SENTINELS = {"", "0", "00", "000", "na", "n/a", "nil", "none", "null", "-"
 def normalize_house_key(val: object) -> str:
     if val is None:
         return ""
-    s = re.sub(r"\s+", " ", str(val).strip())
-    if not s or s.lower() in HOUSE_SENTINELS or not re.search(r"\d", s):
+    s = str(val).strip()
+    if not s:
         return ""
-    return s.upper()
+    s = re.sub(
+        r"^(h\.?\s*n\.?|h\.?\s*no\.?|h\.?\s*nan\.?|haus\s*(nan|no)?\.?|m\.?\s*n\.?|makan\s*(no|nan)?\.?|makn|house\s*(no|nan)?\.?)\s*[-:.,]?\s*",
+        "",
+        s,
+        flags=re.I,
+    )
+    s = re.sub(r"(?<=\d),(?=\d{3}\b)", "", s)
+    s = re.sub(r"\bphlat\b", "FLAT", s, flags=re.I)
+    s = re.sub(r"(\d)\s+(\d)", r"\1/\2", s)
+    s = re.sub(r"(\d)\s+([a-zA-Z]+)", r"\1\2", s)
+    s = re.sub(r"[^a-zA-Z0-9/\-]+", "", s).upper().strip("-/")
+    if not s or not re.search(r"\d", s) or re.fullmatch(r"0+([/-]0+)*", s):
+        return ""
+    return s
 
 
 def _to_int(val: object, default: int = 0) -> int:
