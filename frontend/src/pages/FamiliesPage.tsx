@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { apiGet, toQueryParams } from "../api/client";
 import { EChartBox, useIsCompactViewport } from "../components/EChartCard";
-import { Card, MobileSheet, SimpleTable, TakeawayBar } from "../components/UiParts";
+import { Card, ColorLegend, MobileSheet, SimpleTable, TakeawayBar } from "../components/UiParts";
 import type { FilterOptions, GlobalFilters } from "../types";
 
 interface FamiliesResponse {
@@ -53,6 +53,16 @@ export function FamiliesPage({
   const [mobileHouseOpen, setMobileHouseOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const compact = useIsCompactViewport(640);
+  const familyCardRef = useRef<HTMLDivElement | null>(null);
+
+  const selectHousehold = (h: FamiliesResponse["households"][0]) => {
+    setActiveHouse(h);
+    if (window.innerWidth < 1280) {
+      setMobileHouseOpen(true);
+    } else {
+      window.setTimeout(() => familyCardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
+    }
+  };
 
   useEffect(() => {
     setLoading(true);
@@ -130,9 +140,9 @@ export function FamiliesPage({
             : "";
         },
       },
-      grid: { left: 12, right: 18, top: 28, bottom: 26, containLabel: true },
-      xAxis: { type: "value", name: "Members", nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: "#F4ECDC" } } },
-      yAxis: { type: "value", name: "Age Span (yrs)", splitLine: { lineStyle: { color: "#F4ECDC" } } },
+      grid: { left: 28, right: 20, top: 28, bottom: 38, containLabel: true },
+      xAxis: { type: "value", name: "Members", nameLocation: "middle", nameGap: 26, nameTextStyle: { fontWeight: 700, color: "#2D201B" }, splitLine: { lineStyle: { color: "#F4ECDC" } } },
+      yAxis: { type: "value", name: "Age Span (yrs)", nameLocation: "middle", nameGap: 36, nameTextStyle: { fontWeight: 700, color: "#2D201B" }, splitLine: { lineStyle: { color: "#F4ECDC" } } },
       series: [
         {
           type: "scatter",
@@ -173,13 +183,23 @@ export function FamiliesPage({
       return {
         id: String(idx),
         name: `${firstNm} (${String(m.age)}y)`,
-        symbolSize: idx === 0 ? 30 : 20,
+        symbolSize: idx === 0 ? 34 : 20,
         itemStyle: {
           color: relColors[String(m.religion || "Undetermined")] || "#821912",
           borderColor: idx === 0 ? "#1F1815" : "#FFFDF8",
           borderWidth: idx === 0 ? 2.5 : 1.2,
         },
-        label: { show: true, fontSize: 10, color: idx === 0 ? "#FFFDF8" : "#1F1815", position: idx === 0 ? ("inside" as const) : ("top" as const) },
+        label: {
+          show: true,
+          fontSize: idx === 0 ? 11 : 10,
+          fontWeight: idx === 0 ? ("bold" as const) : ("normal" as const),
+          color: "#1F1815",
+          position: idx === 0 ? ("bottom" as const) : ("top" as const),
+          distance: idx === 0 ? 8 : 5,
+          backgroundColor: "rgba(255, 253, 248, 0.9)",
+          borderRadius: 4,
+          padding: [2, 4],
+        },
         member: m,
       };
     });
@@ -281,35 +301,72 @@ export function FamiliesPage({
       {data && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-2">
-            <Card title="Households & Voters by Family Size" subtitle="Compares household count vs total electorate across joint-family tiers">
+            <Card
+              title="Households & Voters by Family Size"
+              subtitle="Compares household count vs total electorate across joint-family tiers"
+              guide={{
+                label: "What does this chart show?",
+                summary:
+                  "Groups registered homes by voter headcount — from Single (1) and Small (2–4) up to Large Joint (9–15) — comparing number of families against total voters they represent.",
+              }}
+            >
               <EChartBox option={hhOption} height={300} mobileHeight={250} />
             </Card>
-            <Card title="Household Size vs. Age Span" subtitle="Teal = Single Community · Amber = Multi-Caste · Red = Mixed Religion. Click bubble to inspect family.">
+            <Card
+              title="Household Size vs. Age Span"
+              subtitle="Bubble size scales with family size. Click any bubble to inspect its full member roster."
+              guide={{
+                label: "How to read this bubble plot?",
+                summary:
+                  "Plots number of voters in a home (X-axis) against the age gap between oldest and youngest member (Y-axis) to spot multi-generation joint families.",
+                colors: "Teal = Single Community · Amber = Multi-Caste · Red = Mixed Religion.",
+                action: "Click any bubble to jump to that home's Family Tree and full co-resident roster.",
+              }}
+            >
+              <div className="mb-2.5">
+                <ColorLegend
+                  title="Household Type"
+                  items={[
+                    { label: "Single Community", color: "#0D9488" },
+                    { label: "Multi-Caste", color: "#D97706" },
+                    { label: "Mixed Religion", color: "#DC2626" },
+                  ]}
+                />
+              </div>
               <EChartBox
                 option={ageSpanBubbleOption}
                 height={300}
                 mobileHeight={250}
                 onChartClick={(p) => {
                   const h = (p.data as { h?: FamiliesResponse["households"][0] } | undefined)?.h;
-                  if (h) setActiveHouse(h);
+                  if (h) selectHousehold(h);
                 }}
               />
             </Card>
           </div>
 
-          <Card title="Locality / Section Household Composition" subtitle="Shows top sections split by Single-Community vs Multi-Caste vs Mixed-Religion houses">
+          <Card
+            title="Locality / Section Household Composition"
+            subtitle="Shows top sections split by Single-Community vs Multi-Caste vs Mixed-Religion houses"
+            guide={{
+              label: "What does Locality Composition show?",
+              summary: "Breaks down top mohallas/villages by whether houses share a single caste/community or bring together multiple communities.",
+            }}
+          >
             <EChartBox option={sectionOption} height={310} mobileHeight={260} />
           </Card>
 
           <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
             <div className="xl:col-span-6">
-              <Card title="Matching Households" subtitle="Sorted by largest family & widest age span (tap row to render family network)">
+              <Card
+                title="Matching Households"
+                subtitle="Sorted by largest family & widest age span (click any row to inspect family network)"
+              >
                 <SimpleTable
                   maxHeight={420}
                   rows={data.households}
                   onRowClick={(r) => {
-                    setActiveHouse(r as unknown as FamiliesResponse["households"][0]);
-                    if (window.innerWidth < 1024) setMobileHouseOpen(true);
+                    selectHousehold(r as unknown as FamiliesResponse["households"][0]);
                   }}
                   columns={[
                     { key: "part_no", label: "Booth", align: "right" },
@@ -324,12 +381,26 @@ export function FamiliesPage({
               </Card>
             </div>
 
-            <div className="hidden xl:col-span-6 xl:block">
+            <div ref={familyCardRef} className="hidden scroll-mt-4 xl:col-span-6 xl:block">
               <Card
                 title={activeHouse ? `House #${activeHouse.house_no} (${activeHouse.section_name})` : "Family Tree & Member Roster"}
                 subtitle={activeHouse ? `${activeHouse.members} co-residents · ${activeHouse.composition}` : "Tap a household row"}
               >
-                {members.length > 0 && <EChartBox option={familyGraphOption} height={240} />}
+                {members.length > 0 && (
+                  <>
+                    <div className="mb-2">
+                      <ColorLegend
+                        title="Node Religion"
+                        items={[
+                          { label: "Hindu", color: "#EA580C" },
+                          { label: "Muslim", color: "#0D9488" },
+                          { label: "Undetermined", color: "#94A3B8" },
+                        ]}
+                      />
+                    </div>
+                    <EChartBox option={familyGraphOption} height={260} />
+                  </>
+                )}
                 <div className="mt-3">{rosterTable}</div>
               </Card>
             </div>

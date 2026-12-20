@@ -5,10 +5,14 @@ import {
   ArrowRight,
   Check,
   CheckSquare,
+  Globe,
   Layers,
   List,
   Map as MapIcon,
+  Maximize2,
+  Minimize2,
   Minus,
+  Navigation,
   Plus,
   RotateCcw,
   Search,
@@ -18,7 +22,8 @@ import {
 } from "lucide-react";
 import { apiGet } from "../api/client";
 import { hasWebGLSupport, useIsCompactViewport } from "../components/EChartCard";
-import { Card, MobileSheet } from "../components/UiParts";
+import { LeafletMapView, type LeafletPolygonStyle } from "../components/LeafletMapView";
+import { Card, ColorLegend, MobileSheet, type LegendItem } from "../components/UiParts";
 import type { PrayaganchalMapResponse, PrayaganchalSeat, ViewKey } from "../types";
 
 type ColorLens =
@@ -120,7 +125,8 @@ export function PrayaganchalMapPage({
   const [mapFilterOpen, setMapFilterOpen] = useState(false);
   const [seatQuery, setSeatQuery] = useState("");
   const [mapZoom, setMapZoom] = useState(1.15);
-  const [dimMode, setDimMode] = useState<"2d" | "3d">("2d");
+  const [mapMode, setMapMode] = useState<"boundary" | "road" | "satellite" | "3d">("boundary");
+  const [mapExpanded, setMapExpanded] = useState(false);
   const webglOk = useMemo(() => hasWebGLSupport(), []);
 
   // Selected constituencies (1, 2, 3...) + focused seat preview
@@ -198,8 +204,13 @@ export function PrayaganchalMapPage({
     return set;
   }, [payload, distFilter, pcFilter, partyFilter, casteFilter, minObc, minMuslim, marginBand]);
 
-  const lensStats = useMemo(() => {
+  const lensStats = useMemo((): LegendItem[] => {
     const seats = payload?.seats || [];
+    const hasFilteredOut = seats.length > matchingAcSet.size;
+    const filteredNote: LegendItem[] = hasFilteredOut
+      ? [{ label: `Filtered out (${seats.length - matchingAcSet.size})`, color: "#e8dec8" }]
+      : [];
+
     if (lens === "winner_2022" || lens === "winner_2017" || lens === "winner_2012" || lens === "winner_2019_ls") {
       const counts = new Map<string, number>();
       const field =
@@ -215,9 +226,12 @@ export function PrayaganchalMapPage({
         const p = s[field] || "N/A";
         counts.set(p, (counts.get(p) || 0) + 1);
       }
-      return Array.from(counts.entries())
-        .sort((a, b) => b[1] - a[1])
-        .map(([k, n]) => ({ label: `${k} (${n})`, color: PARTY_COLORS[k] || "#64748b" }));
+      return [
+        ...Array.from(counts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .map(([k, n]) => ({ label: `${k} (${n} seats)`, color: PARTY_COLORS[k] || "#64748b" })),
+        ...filteredNote,
+      ];
     }
     if (lens === "dominant_caste") {
       const counts = new Map<string, number>();
@@ -225,12 +239,69 @@ export function PrayaganchalMapPage({
         if (!matchingAcSet.has(s.ac_no)) continue;
         counts.set(s.dominant_caste, (counts.get(s.dominant_caste) || 0) + 1);
       }
-      return Array.from(counts.entries())
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8)
-        .map(([k, n]) => ({ label: `${k} (${n})`, color: casteColorMap[k] || "#94a3b8" }));
+      return [
+        ...Array.from(counts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8)
+          .map(([k, n]) => ({ label: `${k} (${n} seats)`, color: casteColorMap[k] || "#94a3b8" })),
+        ...filteredNote,
+      ];
     }
-    return [];
+
+    const NUMERIC_LEGENDS: Record<string, LegendItem[]> = {
+      sp_swing_17_22: [
+        { label: "Loss (-8% or worse)", color: "#ef4444" },
+        { label: "Moderate gain (+5%)", color: "#fde68a" },
+        { label: "Strong surge (+18%+)", color: "#16a34a" },
+      ],
+      bjp_swing_17_22: [
+        { label: "Drop (-8% or worse)", color: "#ef4444" },
+        { label: "Moderate (+5%)", color: "#fde68a" },
+        { label: "Strong gain (+18%+)", color: "#ea580c" },
+      ],
+      margin_2022: [
+        { label: "Razor-thin (< 3%)", color: "#dc2626" },
+        { label: "Competitive (~10%)", color: "#f59e0b" },
+        { label: "Safe lead (20%+)", color: "#059669" },
+      ],
+      turnout_2022: [
+        { label: "Low (~46%)", color: "#fef3c7" },
+        { label: "Medium (~56%)", color: "#d97706" },
+        { label: "High (66%+)", color: "#821912" },
+      ],
+      obc_pct: [
+        { label: "Lower OBC (10%)", color: "#ede9fe" },
+        { label: "Medium (~22%)", color: "#7c3aed" },
+        { label: "High OBC (35%+)", color: "#4c1d95" },
+      ],
+      muslim_pct: [
+        { label: "Lower Muslim (5%)", color: "#e0f2fe" },
+        { label: "Medium (~16%)", color: "#0284c7" },
+        { label: "High Muslim (28%+)", color: "#0c4a6e" },
+      ],
+      sc_pct: [
+        { label: "Lower SC (2%)", color: "#fef3c7" },
+        { label: "Medium (~9%)", color: "#d97706" },
+        { label: "High SC (16%+)", color: "#78350f" },
+      ],
+      general_pct: [
+        { label: "Lower General (8%)", color: "#ccfbf1" },
+        { label: "Medium (~16%)", color: "#0d9488" },
+        { label: "High General (25%+)", color: "#134e4a" },
+      ],
+      youth_pct: [
+        { label: "Lower Youth (7%)", color: "#fee2e2" },
+        { label: "Medium (~10%)", color: "#b91c1c" },
+        { label: "High Youth (13%+)", color: "#7f1d1d" },
+      ],
+      females_per_1000m: [
+        { label: "Lower (~790/1k)", color: "#ffe4e6" },
+        { label: "Balanced (~850/1k)", color: "#e11d48" },
+        { label: "Higher (910+/1k)", color: "#881337" },
+      ],
+    };
+
+    return [...(NUMERIC_LEGENDS[lens] || []), ...filteredNote];
   }, [payload, lens, matchingAcSet, casteColorMap]);
 
   const getSeatColor = (s: PrayaganchalSeat): string => {
@@ -252,8 +323,16 @@ export function PrayaganchalMapPage({
     return lerpHex(s.females_per_1000m, 790, 910, ["#ffe4e6", "#e11d48", "#881337"]);
   };
 
+  const isLeafletMode = mapMode === "road" || mapMode === "satellite";
+
   useEffect(() => {
-    if (!mapReady || !payload || !chartRef.current || (isCompact && mobileMode !== "map")) return;
+    if (isLeafletMode || !mapReady || !payload || !chartRef.current || (isCompact && mobileMode !== "map")) {
+      if (chartInstRef.current) {
+        chartInstRef.current.dispose();
+        chartInstRef.current = null;
+      }
+      return;
+    }
     if (!chartInstRef.current) {
       chartInstRef.current = echarts.init(chartRef.current);
       const ro = new ResizeObserver(() => chartInstRef.current?.resize());
@@ -279,10 +358,11 @@ export function PrayaganchalMapPage({
         },
         label: {
           show: true,
-          formatter: () => `${s.ac_no}`,
+          formatter: () => (mapZoom >= 1.45 || isSel ? `${s.ac_no}\n${s.ac_name}` : `${s.ac_no}`),
           color: matched || isSel ? "#1F1815" : "#94a3b8",
-          fontSize: isSel ? (isCompact ? 10 : 11) : isCompact ? 8.5 : 9.5,
+          fontSize: isSel ? (isCompact ? 10 : 10.5) : isCompact ? 8.5 : 9.5,
           fontWeight: isSel ? ("bold" as const) : ("normal" as const),
+          lineHeight: 11,
           textBorderColor: "rgba(255,253,248,0.92)",
           textBorderWidth: 2,
         },
@@ -318,7 +398,7 @@ export function PrayaganchalMapPage({
             },
           },
       series: [
-        dimMode === "3d" && webglOk
+        mapMode === "3d" && webglOk
           ? ({
               type: "map3D",
               map: "prayaganchal",
@@ -379,7 +459,27 @@ export function PrayaganchalMapPage({
       setFocusedAc(id);
       setSelectedAcs((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
     });
-  }, [mapReady, payload, lens, matchingAcSet, selectedAcs, casteColorMap, isCompact, mobileMode, mapZoom, dimMode, webglOk]);
+  }, [isLeafletMode, mapReady, payload, lens, matchingAcSet, selectedAcs, casteColorMap, isCompact, mobileMode, mapZoom, mapMode, webglOk]);
+
+  const polygonStyleForAc = useMemo(() => {
+    const selectedSet = new Set(selectedAcs);
+    return (acNo: number): LeafletPolygonStyle => {
+      const s = seatByAc.get(acNo);
+      if (!s) {
+        return { fillColor: "#e8dec8", fillOpacity: 0.2, color: "#821912", weight: 1.2 };
+      }
+      const matched = matchingAcSet.has(acNo);
+      const isSel = selectedSet.has(acNo);
+      return {
+        fillColor: getSeatColor(s),
+        fillOpacity: isSel ? 0.62 : matched ? 0.42 : 0.14,
+        color: isSel ? "#821912" : "#ffffff",
+        weight: isSel ? 3 : 1.4,
+        labelText: `${s.ac_no} · ${s.ac_name}`,
+        tooltipHtml: `<div style="min-width:190px"><b>AC ${s.ac_no} · ${s.ac_name} (${s.ac_reservation})</b><br/>${s.district} · LS: ${s.pc_name}<br/>2022 Winner: <b>${s.winner_2022_party}</b> (+${s.margin_2022_pct}%)<br/>Turnout: <b>${s.turnout_2022_pct}%</b> · Top: <b>${s.dominant_caste}</b><br/><span style="color:#821912;font-weight:600">Click polygon to ${isSel ? "remove from" : "add to"} selection</span></div>`,
+      };
+    };
+  }, [seatByAc, matchingAcSet, selectedAcs, lens, casteColorMap]);
 
   const activeSeat = seatByAc.get(focusedAc) || payload?.seats[0];
 
@@ -524,23 +624,61 @@ export function PrayaganchalMapPage({
 
       <Card
         title="Prayaganchal Interactive Boundary Map"
-        subtitle="Filter dynamically to recolor the region, then tap seats to combine them for deep analysis."
+        subtitle="Switch between Clean Boundary, Road Map, Satellite View, and 3D — then click seats to combine them for analysis."
+        guide={{
+          label: "What does this map do?",
+          summary:
+            "Shows all 40 Vidhan Sabha constituencies across the 6 districts of Prayaganchal. Use Road Map to inspect towns and highways, Satellite View to see actual terrain and settlements, or Clean Boundary for fast regional comparisons.",
+          colors: "Colors change dynamically based on your selected 'Color Map By' lens — the exact key for every color appears right beneath the map.",
+          action: "Click any constituency polygon on the map (or tap Seats on mobile) to add or remove it from your selected analysis basket.",
+        }}
         rightSlot={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            {webglOk && !isCompact && (
-              <div className="inline-flex rounded-lg border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 text-xs">
-                {(["2d", "3d"] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setDimMode(m)}
-                    className={`rounded-md px-2.5 py-1 font-bold uppercase ${dimMode === m ? "bg-[#821912] text-white" : "text-[#5C4E45]"}`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
+            <div className="inline-flex flex-wrap rounded-lg border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setMapMode("boundary")}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-bold ${mapMode === "boundary" ? "bg-[#821912] text-white" : "text-[#5C4E45] hover:text-[#1F1815]"}`}
+              >
+                <MapIcon className="h-3.5 w-3.5" /> Boundary
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapMode("road")}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-bold ${mapMode === "road" ? "bg-[#821912] text-white" : "text-[#5C4E45] hover:text-[#1F1815]"}`}
+              >
+                <Navigation className="h-3.5 w-3.5" /> Road
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapMode("satellite")}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-bold ${mapMode === "satellite" ? "bg-[#821912] text-white" : "text-[#5C4E45] hover:text-[#1F1815]"}`}
+              >
+                <Globe className="h-3.5 w-3.5" /> Satellite
+              </button>
+              {webglOk && !isCompact && (
+                <button
+                  type="button"
+                  onClick={() => setMapMode("3d")}
+                  className={`rounded-md px-2.5 py-1 font-bold ${mapMode === "3d" ? "bg-[#821912] text-white" : "text-[#5C4E45] hover:text-[#1F1815]"}`}
+                >
+                  3D
+                </button>
+              )}
+            </div>
+
+            {!isCompact && (
+              <button
+                type="button"
+                onClick={() => setMapExpanded((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#E2D3B8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#5C4E45] hover:border-[#821912]/40 hover:text-[#821912]"
+                title={mapExpanded ? "Restore split view" : "Expand map full width"}
+              >
+                {mapExpanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                {mapExpanded ? "Compact" : "Expand"}
+              </button>
             )}
+
             <div className="hidden items-center gap-1.5 rounded-lg border border-[#E8DBC2] bg-[#FAF4E8] px-2.5 py-1.5 text-xs font-semibold text-[#5C4E45] sm:inline-flex">
               <Layers className="h-3.5 w-3.5 text-[#821912]" />
               Color Map By:
@@ -639,55 +777,73 @@ export function PrayaganchalMapPage({
         </div>
 
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          <div className="xl:col-span-8">
+          <div className={mapExpanded ? "xl:col-span-12" : "xl:col-span-9"}>
             {(!isCompact || mobileMode === "map") && (
               <>
-                <div className="relative overflow-hidden rounded-2xl border border-[#E8DBC2] bg-[#FFFDF9]">
-                  {!mapReady && (
-                    <div className="flex h-[390px] items-center justify-center text-sm text-[#6E5C4F] sm:h-[520px]">
-                      Loading Prayaganchal boundary map...
-                    </div>
-                  )}
+                {isLeafletMode ? (
+                  <LeafletMapView
+                    baseLayer={mapMode === "satellite" ? "satellite" : "road"}
+                    height={isCompact ? 450 : mapExpanded ? 740 : 620}
+                    geojsonUrl="/maps/prayaganchal_acs.geojson"
+                    polygonStyle={polygonStyleForAc}
+                    showPolygonLabels
+                    fitBoundsKey={mapMode}
+                    onPolygonClick={(id) => {
+                      setFocusedAc(id);
+                      setSelectedAcs((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+                    }}
+                  />
+                ) : (
+                  <div className="relative overflow-hidden rounded-2xl border border-[#E8DBC2] bg-[#FFFDF9]">
+                    {!mapReady && (
+                      <div className="flex h-[450px] items-center justify-center text-sm text-[#6E5C4F] sm:h-[620px]">
+                        Loading Prayaganchal boundary map...
+                      </div>
+                    )}
 
-                  {mapReady && (
-                    <div className="absolute top-2.5 right-2.5 z-10 flex flex-col gap-1.5">
-                      <button
-                        type="button"
-                        aria-label="Zoom in map"
-                        onClick={() => setMapZoom((z) => Math.min(4, Number((z + 0.45).toFixed(2))))}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E2D3B8] bg-white/95 text-[#1F1815] shadow-xs active:bg-[#FDF2DF]"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Zoom out map"
-                        onClick={() => setMapZoom((z) => Math.max(1, Number((z - 0.45).toFixed(2))))}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E2D3B8] bg-white/95 text-[#1F1815] shadow-xs active:bg-[#FDF2DF]"
-                      >
-                        <Minus className="h-4 w-4" />
-                      </button>
-                      {mapZoom > 1.2 && (
+                    {mapReady && (
+                      <div className="absolute top-2.5 right-2.5 z-10 flex flex-col gap-1.5">
                         <button
                           type="button"
-                          aria-label="Reset map zoom"
-                          onClick={() => {
-                            setMapZoom(1.15);
-                            chartInstRef.current?.dispatchAction({ type: "restore" });
-                          }}
-                          className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#ECCD92] bg-[#FDF6E7] text-[#821912] shadow-xs"
+                          aria-label="Zoom in map"
+                          onClick={() => setMapZoom((z) => Math.min(4, Number((z + 0.45).toFixed(2))))}
+                          className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E2D3B8] bg-white/95 text-[#1F1815] shadow-xs active:bg-[#FDF2DF]"
                         >
-                          <RotateCcw className="h-4 w-4" />
+                          <Plus className="h-4 w-4" />
                         </button>
-                      )}
-                    </div>
-                  )}
+                        <button
+                          type="button"
+                          aria-label="Zoom out map"
+                          onClick={() => setMapZoom((z) => Math.max(1, Number((z - 0.45).toFixed(2))))}
+                          className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E2D3B8] bg-white/95 text-[#1F1815] shadow-xs active:bg-[#FDF2DF]"
+                        >
+                          <Minus className="h-4 w-4" />
+                        </button>
+                        {mapZoom > 1.2 && (
+                          <button
+                            type="button"
+                            aria-label="Reset map zoom"
+                            onClick={() => {
+                              setMapZoom(1.15);
+                              chartInstRef.current?.dispatchAction({ type: "restore" });
+                            }}
+                            className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#ECCD92] bg-[#FDF6E7] text-[#821912] shadow-xs"
+                          >
+                            <RotateCcw className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    )}
 
-                  <div
-                    ref={chartRef}
-                    style={{ width: "100%", height: mapReady ? (isCompact ? "410px" : "560px") : "0px" }}
-                  />
-                </div>
+                    <div
+                      ref={chartRef}
+                      style={{
+                        width: "100%",
+                        height: mapReady ? (isCompact ? "450px" : mapExpanded ? "740px" : "620px") : "0px",
+                      }}
+                    />
+                  </div>
+                )}
 
                 {isCompact && activeSeat && (
                   <div className="mt-2.5 flex items-center justify-between gap-3 rounded-xl border border-[#E8DBC2] bg-[#FFFDF8] p-3">
@@ -724,16 +880,8 @@ export function PrayaganchalMapPage({
                 )}
 
                 {lensStats.length > 0 && (
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
-                    {lensStats.map((it) => (
-                      <span
-                        key={it.label}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[#E8DBC2] bg-white px-2.5 py-1 font-medium text-[#2D201B]"
-                      >
-                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: it.color }} />
-                        {it.label}
-                      </span>
-                    ))}
+                  <div className="mt-3">
+                    <ColorLegend title={LENS_OPTIONS.find((o) => o.key === lens)?.label || "Color Key"} items={lensStats} />
                   </div>
                 )}
               </>
@@ -801,7 +949,7 @@ export function PrayaganchalMapPage({
           </div>
 
           {/* Right Panel: Selected Basket + Snapshot + Matching List */}
-          <div className="flex flex-col gap-4 xl:col-span-4">
+          <div className={mapExpanded ? "grid grid-cols-1 gap-4 md:grid-cols-2 xl:col-span-12" : "flex flex-col gap-4 xl:col-span-3"}>
             <div className="rounded-2xl border border-[#ECCD92] bg-[#FDF6E7] p-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#821912]">

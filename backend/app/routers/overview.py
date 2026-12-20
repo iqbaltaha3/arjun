@@ -581,3 +581,81 @@ def get_booth_detail(ac_no: int, part_no: int) -> dict[str, Any]:
         "form20_history": f20_hist,
         "ac_benchmarks": ac_benchmarks,
     }
+
+
+@router.get("/booths/{ac_no}/{part_no}/voters")
+def get_booth_voter_list(
+    ac_no: int,
+    part_no: int,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(100, ge=25, le=2500),
+    section_no: str | None = None,
+    section_name: str | None = None,
+    religion: str | None = None,
+    social_category: str | None = None,
+    caste: str | None = None,
+    gender: str | None = None,
+    min_age: int = 18,
+    max_age: int = 110,
+    q: str | None = None,
+) -> dict[str, Any]:
+    """Return full paginated voter roll for a single polling booth sorted by serial_no."""
+    clauses = ["ac_no = ?", "part_no = ?"]
+    params: list[Any] = [ac_no, part_no]
+    if section_no:
+        clauses.append("section_no = ?")
+        params.append(section_no.strip())
+    if section_name:
+        clauses.append("section_name LIKE ?")
+        params.append(f"%{section_name.strip()}%")
+    if religion:
+        clauses.append("religion = ?")
+        params.append(religion.strip())
+    if social_category:
+        clauses.append("social_category = ?")
+        params.append(social_category.strip())
+    if caste:
+        clauses.append("LOWER(caste) = LOWER(?)")
+        params.append(caste.strip())
+    if gender:
+        clauses.append("gender = ?")
+        params.append(gender.strip())
+    if min_age > 18 or max_age < 110:
+        clauses.append("age BETWEEN ? AND ?")
+        params.extend([min_age, max_age])
+    if q and q.strip():
+        qt = f"%{q.strip()}%"
+        clauses.append("(name LIKE ? OR relative_name LIKE ? OR epic_id LIKE ? OR house_no LIKE ? OR CAST(serial_no AS TEXT) = ?)")
+        params.extend([qt, qt, qt.upper(), qt, q.strip()])
+
+    w_sql = "WHERE " + " AND ".join(clauses)
+    offset = (page - 1) * page_size
+    with get_voters_conn() as conn:
+        total = int(conn.execute(f"SELECT COUNT(*) FROM voters {w_sql}", params).fetchone()[0])
+        rows = rows_to_dicts(
+            conn.execute(
+                f"""
+                SELECT
+                    serial_no, page_no,
+                    ((MAX(COALESCE(serial_no, 1), 1) - 1) / 30) + 1 AS panna_no,
+                    epic_id, name, relation_type, relative_name,
+                    house_no, house_key, house_size, age, gender,
+                    caste, social_category, caste_source, religion,
+                    section_no, section_name
+                FROM voters {w_sql}
+                ORDER BY serial_no ASC
+                LIMIT ? OFFSET ?
+                """,
+                [*params, page_size, offset],
+            ).fetchall()
+        )
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    return {
+        "ac_no": ac_no,
+        "part_no": part_no,
+        "total_voters": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "voters": rows,
+    }

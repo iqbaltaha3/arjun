@@ -1,5 +1,89 @@
-import { useEffect, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronUp, HelpCircle, X } from "lucide-react";
+
+export interface GuideSpec {
+  summary: string;
+  colors?: string;
+  action?: string;
+  label?: string;
+}
+
+export interface LegendItem {
+  label: string;
+  color: string;
+  sub?: string;
+}
+
+export function InfoGuide({
+  guide,
+  compact = false,
+}: {
+  guide: GuideSpec;
+  compact?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className={compact ? "mt-2" : "mb-3"}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2D2B4] bg-[#FFFDF8] px-2.5 py-1 text-[11.5px] font-semibold text-[#6D3B18] transition hover:border-[#821912]/40 hover:bg-[#FBF3E4]"
+      >
+        <HelpCircle className="h-3.5 w-3.5 text-[#821912]" />
+        <span>{guide.label || "What does this show?"}</span>
+        {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+      </button>
+
+      {open && (
+        <div className="mt-2 rounded-xl border border-[#E8DBC2] bg-[#FAF4E8] px-3.5 py-2.5 text-[12px] leading-relaxed text-[#3D2E25] shadow-2xs">
+          <p>{guide.summary}</p>
+          {guide.colors && (
+            <p className="mt-1.5 text-[11.5px] text-[#5B483B]">
+              <strong className="font-bold text-[#1F1815]">Colors:</strong> {guide.colors}
+            </p>
+          )}
+          {guide.action && (
+            <p className="mt-1 text-[11.5px] text-[#5B483B]">
+              <strong className="font-bold text-[#1F1815]">Try clicking:</strong> {guide.action}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ColorLegend({
+  title,
+  items,
+}: {
+  title?: string;
+  items: LegendItem[];
+}) {
+  if (!items.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-[#EADEC7] bg-[#FFFDF9] px-3 py-2">
+      {title && (
+        <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#7A6657]">{title}:</span>
+      )}
+      {items.map((item) => (
+        <span
+          key={`${item.label}-${item.color}`}
+          className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#2A201B]"
+        >
+          <span
+            className="inline-block h-3 w-3 shrink-0 rounded-full border border-black/15"
+            style={{ backgroundColor: item.color }}
+          />
+          <span>{item.label}</span>
+          {item.sub && <span className="text-[10.5px] text-[#7A6657]">({item.sub})</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export function PrayaganchalCrest({ size = 36 }: { size?: number }) {
   return (
@@ -57,22 +141,25 @@ export function Card({
   title,
   subtitle,
   rightSlot,
+  guide,
   children,
   className = "",
 }: {
   title?: string;
   subtitle?: string;
   rightSlot?: ReactNode;
+  guide?: GuideSpec;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <div className={`rounded-2xl border border-[#E8DBC2] bg-white p-3.5 shadow-xs sm:p-5 ${className}`}>
-      {(title || subtitle || rightSlot) && (
+      {(title || subtitle || rightSlot || guide) && (
         <div className="mb-3.5 flex flex-wrap items-start justify-between gap-2.5 sm:mb-4 sm:gap-3">
           <div className="min-w-0 flex-1">
             {title && <h3 className="text-[14.5px] font-bold tracking-tight text-[#1F1815] sm:text-[15.5px]">{title}</h3>}
             {subtitle && <p className="mt-0.5 text-xs leading-snug text-[#6E5C4F] sm:text-[13px]">{subtitle}</p>}
+            {guide && <InfoGuide guide={guide} compact />}
           </div>
           {rightSlot && <div className="w-full sm:w-auto">{rightSlot}</div>}
         </div>

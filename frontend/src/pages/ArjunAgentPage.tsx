@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, Download, ExternalLink, Send, Sparkles, Loader2 } from "lucide-react";
+import { ArrowRight, ExternalLink, Send, Sparkles, Loader2 } from "lucide-react";
 import { streamArjunQuery, summarizeFilters } from "../api/client";
 import { buildAgentChartOption, EChartBox } from "../components/EChartCard";
 import { Card, SimpleTable } from "../components/UiParts";
@@ -66,21 +66,17 @@ export function ArjunAgentPage({
     }
   };
 
-  const downloadCsv = (filename: string, csvText: string) => {
-    const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename || "arjun_export.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <div className="mx-auto max-w-5xl space-y-4 sm:space-y-5">
       <Card
         title="Arjun — Autonomous Electoral & Web Intelligence"
         subtitle={`Active scope: ${scopeSummary}`}
+        guide={{
+          label: "What can Arjun do?",
+          summary:
+            "Arjun queries Form 20 booth results (2012–2024), voter roll caste/religion/family statistics across all 40 constituencies, and live web news in one conversation.",
+          action: "Pick Fast for rapid SQL/statistical answers or Deep for multi-step web + electoral research, then click 'Open in Dashboard' when offered.",
+        }}
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-xl border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 text-xs">
@@ -169,30 +165,18 @@ export function ArjunAgentPage({
                       </div>
                     )}
 
-                    {((turn.result?.exports && turn.result.exports.length > 0) || turn.result?.filters) && (
+                    {turn.result?.filters && (
                       <div className="flex flex-wrap gap-2">
-                        {turn.result?.exports?.map((ex, ei) => (
-                          <button
-                            key={ei}
-                            type="button"
-                            onClick={() => downloadCsv(ex.filename, ex.csv_text)}
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#E2D3B8] bg-white px-3 py-1.5 text-xs font-semibold text-[#2D201B] hover:bg-[#FAF4E8]"
-                          >
-                            <Download className="h-3.5 w-3.5" /> {ex.label} ({ex.row_count} rows)
-                          </button>
-                        ))}
-                        {turn.result?.filters && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onApplyAgentFilters(turn.result!.filters!);
-                              onNavigate(turn.result!.filters!.target_view || "overview");
-                            }}
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#821912] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#6A130D]"
-                          >
-                            Open in Dashboard <ArrowRight className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onApplyAgentFilters(turn.result!.filters!);
+                            onNavigate(turn.result!.filters!.target_view || "overview");
+                          }}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#821912] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#6A130D]"
+                        >
+                          Open in Dashboard <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     )}
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { apiGet, toQueryParams } from "../api/client";
 import { EChartBox, useIsCompactViewport } from "../components/EChartCard";
-import { Card, KpiCard, SimpleTable, TakeawayBar } from "../components/UiParts";
+import { Card, ColorLegend, KpiCard, SimpleTable, TakeawayBar } from "../components/UiParts";
 import type { GlobalFilters } from "../types";
 
 interface DemoResponse {
@@ -160,9 +160,22 @@ export function DemographicsPage({
       series: [
         {
           type: "sunburst",
-          radius: ["18%", "80%"],
+          radius: ["16%", "86%"],
+          nodeClick: false,
           itemStyle: { borderColor: "#FFFDF8", borderWidth: 1.5 },
-          label: { rotate: "radial", minAngle: 16, fontSize: compact ? 9 : 10.5, overflow: "truncate", width: 68 },
+          levels: [
+            {},
+            {
+              r0: "16%",
+              r1: "50%",
+              label: { rotate: "tangential", fontSize: compact ? 9 : 11, fontWeight: "bold", minAngle: 12 },
+            },
+            {
+              r0: "50%",
+              r1: "86%",
+              label: { rotate: "radial", align: "right", minAngle: 10, fontSize: compact ? 8.5 : 10, overflow: "truncate", width: 72 },
+            },
+          ],
           data: tree,
         },
       ],
@@ -210,6 +223,11 @@ export function DemographicsPage({
             <Card
               title="Population Age & Gender Pyramid"
               subtitle="Symmetric view of Male (left) vs Female (right) across age cohorts"
+              guide={{
+                label: "How to read this Pyramid?",
+                summary:
+                  "Compares Male (crimson, left) vs Female (amber, right) voter counts in each age group. Switch to Grouped Bars to compare side-by-side heights.",
+              }}
               rightSlot={
                 <div className="inline-flex rounded-lg border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 text-xs">
                   {(["pyramid", "bars"] as const).map((m) => (
@@ -228,7 +246,30 @@ export function DemographicsPage({
               <EChartBox option={ageOption} height={350} mobileHeight={280} />
             </Card>
 
-            <Card title="Religion → Social Category Sunburst" subtitle="Inner ring = Religion; outer ring = Social Category. Tap any slice to cross-filter.">
+            <Card
+              title="Religion → Social Category Sunburst"
+              subtitle="Inner ring = Religion; outer ring = Social Category. Tap any slice to cross-filter."
+              guide={{
+                label: "What does this Sunburst show?",
+                summary:
+                  "Shows the share of voters by Religion on the inner ring, split into General, OBC, SC, ST categories on the outer ring.",
+                colors: "Hindu (Orange), Muslim (Teal), OBC (Purple), General (Teal), SC (Amber), ST (Blue).",
+                action: "Click any inner or outer slice to cross-filter the entire dashboard to that group.",
+              }}
+            >
+              <div className="mb-2.5">
+                <ColorLegend
+                  title="Category Key"
+                  items={[
+                    { label: "Hindu", color: "#EA580C" },
+                    { label: "Muslim", color: "#0D9488" },
+                    { label: "OBC", color: "#7C3AED" },
+                    { label: "SC", color: "#D97706" },
+                    { label: "ST", color: "#0284C7" },
+                    { label: "Unmapped", color: "#CBD5E1" },
+                  ]}
+                />
+              </div>
               <EChartBox
                 option={relSunburstOption}
                 height={350}
@@ -250,7 +291,16 @@ export function DemographicsPage({
             </Card>
           </div>
 
-          <Card title="Top Castes — Direct Surname vs. Household Family Resolution" subtitle="Tap any caste bar to filter the entire app to that caste">
+          <Card
+            title="Top Castes — Direct Surname vs. Household Family Resolution"
+            subtitle="Click any caste bar to filter the entire app to that caste"
+            guide={{
+              label: "Direct Surname vs Household Match?",
+              summary:
+                "Crimson bars show voters directly matched from their name/surname; amber bars show family co-residents matched via unanimous household caste.",
+              action: "Click any caste bar or table row below to filter all charts to that community.",
+            }}
+          >
             <EChartBox
               option={topCasteOption}
               height={430}

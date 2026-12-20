@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { Box, TrendingUp } from "lucide-react";
 import { apiGet, toQueryParams } from "../api/client";
 import { EChartBox, hasWebGLSupport, useIsCompactViewport } from "../components/EChartCard";
-import { Card, KpiCard, SimpleTable, TakeawayBar } from "../components/UiParts";
+import { Card, ColorLegend, KpiCard, SimpleTable, TakeawayBar } from "../components/UiParts";
 import type { FilterOptions, GlobalFilters } from "../types";
 
 interface ScorecardRow {
@@ -135,6 +135,7 @@ export function ElectionHistoryPage({
   const [swing, setSwing] = useState<SwingResponse | null>(null);
   const compact = useIsCompactViewport(640);
   const webglOk = useMemo(() => hasWebGLSupport(), []);
+  const deepDiveRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (filters.ac_no !== undefined) {
@@ -281,9 +282,9 @@ export function ElectionHistoryPage({
             : "";
         },
       },
-      grid: { left: 12, right: 18, top: 18, bottom: 28, containLabel: true },
-      xAxis: { type: "value", name: mLbl, nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: "#F4ECDC" } } },
-      yAxis: { type: "value", name: `${detail.focus_party} Vote %`, splitLine: { lineStyle: { color: "#F4ECDC" } } },
+      grid: { left: 28, right: 20, top: 24, bottom: 38, containLabel: true },
+      xAxis: { type: "value", name: mLbl, nameLocation: "middle", nameGap: 26, nameTextStyle: { fontWeight: 700, color: "#2D201B" }, splitLine: { lineStyle: { color: "#F4ECDC" } } },
+      yAxis: { type: "value", name: `${detail.focus_party} Vote %`, nameLocation: "middle", nameGap: 40, nameTextStyle: { fontWeight: 700, color: "#2D201B" }, splitLine: { lineStyle: { color: "#F4ECDC" } } },
       series: [
         {
           type: "scatter",
@@ -315,7 +316,13 @@ export function ElectionHistoryPage({
     <div className="space-y-4 sm:space-y-5">
       <Card
         title="Multi-Constituency Form 20 Scorecard"
-        subtitle="Filtered verified Form 20 results sorted by closest winning margin (tap any seat to inspect)"
+        subtitle="Filtered verified Form 20 results sorted by closest winning margin (click any row to inspect below)"
+        guide={{
+          label: "What does this Scorecard show?",
+          summary:
+            "Lists official verified Form 20 election results across constituencies in scope, sorted from closest margin to safest seat.",
+          action: "Click any constituency row to load its Deep Dive trends, Sankey booth shifts, and booth-level votes below.",
+        }}
         rightSlot={
           <div className="flex w-full rounded-xl border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 sm:w-auto sm:rounded-lg">
             {(["VS", "LS"] as const).map((t) => (
@@ -340,6 +347,7 @@ export function ElectionHistoryPage({
             setSelectedAc(Number(r.ac_no));
             setYear(undefined);
             onSelectAc(Number(r.ac_no), String(r.ac_name));
+            window.setTimeout(() => deepDiveRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
           }}
           columns={[
             { key: "ac_no", label: "AC", format: (v, r) => `${v} · ${r.ac_name}` },
@@ -357,7 +365,7 @@ export function ElectionHistoryPage({
 
       {detail && se && (
         <>
-          <div className="flex flex-col gap-2.5 rounded-2xl border border-[#E8DBC2] bg-white px-4 py-3 shadow-xs sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div ref={deepDiveRef} className="flex scroll-mt-4 flex-col gap-2.5 rounded-2xl border border-[#E8DBC2] bg-white px-4 py-3 shadow-xs sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div className="text-sm font-bold text-[#1F1815]">
               Deep Dive: AC {detail.ac_no} ({se.ac_name}) — {se.year} ({se.election_type})
             </div>
@@ -394,6 +402,11 @@ export function ElectionHistoryPage({
             <Card
               title={`Booth Winner Transfer Sankey (${sankey.years.join(" → ")})`}
               subtitle={`Traces how individual polling booths shifted or stayed loyal across ${elecType} cycles (${sankey.retained_booths} retained, ${sankey.flipped_booths} flipped last cycle)`}
+              guide={{
+                label: "How to read Booth Transitions?",
+                summary:
+                  "Follows each polling booth from one election year (left) to the next (right). Thick straight ribbons represent loyal booths retained by the same party; cross-ribbons show flipped booths.",
+              }}
             >
               <EChartBox option={sankeyOption} height={310} mobileHeight={250} />
             </Card>
@@ -403,6 +416,10 @@ export function ElectionHistoryPage({
             <Card
               title="Party Vote Share Trend"
               subtitle="Historical trajectory across Vidhan Sabha & Lok Sabha cycles"
+              guide={{
+                label: "What does Vote Share Trend show?",
+                summary: "Compares how major parties performed across election cycles in this constituency (switch to 3D for surface columns).",
+              }}
               rightSlot={
                 webglOk && !compact ? (
                   <div className="inline-flex rounded-lg border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 text-xs">
@@ -426,13 +443,34 @@ export function ElectionHistoryPage({
 
             <Card
               title={`Booth Regression: ${detail.focus_party} Vote % vs. Demographics`}
-              subtitle="Each dot is a polling booth (scoped to active Block/Tehsil/Margin filters) with linear trendline"
+              subtitle="Each dot is a polling booth colored by its winning party, with a dashed regression trendline"
+              guide={{
+                label: "How does Booth Regression work?",
+                summary:
+                  "Plots every booth by a demographic share (X-axis) against the winning/focus party's vote share (Y-axis). An upward dashed line shows stronger performance in booths with more voters from that group.",
+                colors: "Each booth dot is colored by the party that won that booth in the selected election (see key below).",
+              }}
               rightSlot={
                 <select value={overlayMetric} onChange={(e) => setOverlayMetric(e.target.value as typeof overlayMetric)} className={`w-full sm:w-auto ${selectCls}`}>
                   {OVERLAY_METRICS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                 </select>
               }
             >
+              <div className="mb-2">
+                <ColorLegend
+                  title="Booth Winner"
+                  items={Object.entries(
+                    detail.booth_scatter.reduce<Record<string, number>>((acc, r) => {
+                      const p = String(r.winner_party || "Other").toUpperCase();
+                      acc[p] = (acc[p] || 0) + 1;
+                      return acc;
+                    }, {}),
+                  )
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 6)
+                    .map(([p, n]) => ({ label: `${p} (${n})`, color: PARTY_COLORS[p] || "#64748B" }))}
+                />
+              </div>
               <EChartBox option={scatterOption} height={330} mobileHeight={260} />
             </Card>
           </div>

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
-import { Search, MapPin, Box, Layers, Grid2X2, ScatterChart, Home, Users, X } from "lucide-react";
+import { Search, MapPin, Box, Layers, Grid2X2, ScatterChart, Home, Users, X, Navigation, Globe, Maximize2, Minimize2 } from "lucide-react";
 import { apiGet, toQueryParams } from "../api/client";
+import { BoothVoterListPanel } from "../components/BoothVoterListPanel";
 import { EChartBox, hasWebGLSupport, useIsCompactViewport } from "../components/EChartCard";
-import { Card, KpiCard, MobileSheet, SimpleTable } from "../components/UiParts";
+import { LeafletMapView, type LeafletPointItem, type LeafletPolygonStyle } from "../components/LeafletMapView";
+import { Card, ColorLegend, KpiCard, MobileSheet, SimpleTable, type LegendItem } from "../components/UiParts";
 import type { GlobalFilters, ViewKey } from "../types";
 
 interface BoothPoint {
@@ -149,21 +151,28 @@ const AXIS_METRICS: { key: keyof BoothPoint; label: string }[] = [
   { key: "enp_index", label: "Caste Diversity (ENP)" },
 ];
 
+function casteColor(caste: string): string {
+  const c = String(caste || "");
+  let hash = 0;
+  for (let i = 0; i < c.length; i++) hash = (hash * 31 + c.charCodeAt(i)) | 0;
+  return CASTE_PALETTE[Math.abs(hash) % CASTE_PALETTE.length];
+}
+
 function metricColor(b: BoothPoint, lens: ColorLens): string {
   if (lens === "winner_party") {
     const p = String(b.winner_party || "").toUpperCase();
     return PARTY_COLORS[p] || "#64748b";
   }
   if (lens === "dominant_caste") {
-    const c = String(b.dominant_caste || "");
-    let hash = 0;
-    for (let i = 0; i < c.length; i++) hash = (hash * 31 + c.charCodeAt(i)) | 0;
-    return CASTE_PALETTE[Math.abs(hash) % CASTE_PALETTE.length];
+    return casteColor(String(b.dominant_caste || ""));
   }
   const v = Number(b[lens] ?? 0);
   if (lens === "margin_pct") return v <= 3 ? "#dc2626" : v <= 8 ? "#f59e0b" : v <= 18 ? "#0d9488" : "#15803d";
   if (lens === "swing_pct") return v >= 10 ? "#15803d" : v >= 2 ? "#0d9488" : v <= -5 ? "#dc2626" : "#d97706";
-  return v >= 45 ? "#821912" : v >= 25 ? "#d97706" : v >= 12 ? "#0284c7" : "#64748b";
+  if (lens === "turnout_pct") return v >= 62 ? "#821912" : v >= 55 ? "#d97706" : v >= 48 ? "#0284c7" : "#64748b";
+  if (lens === "youth_18_25_pct") return v >= 15 ? "#821912" : v >= 11 ? "#d97706" : v >= 8 ? "#0284c7" : "#64748b";
+  if (lens === "sc_pct" || lens === "muslim_pct") return v >= 30 ? "#821912" : v >= 18 ? "#d97706" : v >= 8 ? "#0284c7" : "#64748b";
+  return v >= 45 ? "#821912" : v >= 28 ? "#d97706" : v >= 15 ? "#0284c7" : "#64748b";
 }
 
 export function BoothExplorerPage({
@@ -187,6 +196,8 @@ export function BoothExplorerPage({
   const [geoReady, setGeoReady] = useState(false);
 
   const [studioMode, setStudioMode] = useState<StudioMode>("geo");
+  const [geoBaseLayer, setGeoBaseLayer] = useState<"boundary" | "road" | "satellite">("boundary");
+  const [mapExpanded, setMapExpanded] = useState(false);
   const [geoGranularity, setGeoGranularity] = useState<"booths" | "clusters">("booths");
   const [colorLens, setColorLens] = useState<ColorLens>("winner_party");
   const [xMetric, setXMetric] = useState<keyof BoothPoint>("turnout_pct");
@@ -198,6 +209,20 @@ export function BoothExplorerPage({
   const [detail, setDetail] = useState<BoothDetailResponse | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const reportCardRef = useRef<HTMLDivElement | null>(null);
+  const pendingScrollRef = useRef(false);
+
+  const selectBoothAndReveal = (acNo: number, partNo: number) => {
+    const sameBooth = selected?.ac_no === acNo && selected?.part_no === partNo;
+    if (window.innerWidth < 1024) {
+      setMobileDetailOpen(true);
+    } else if (sameBooth && reportCardRef.current) {
+      reportCardRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      pendingScrollRef.current = true;
+    }
+    setSelected({ ac_no: acNo, part_no: partNo });
+  };
 
   const compact = useIsCompactViewport(640);
   const webglOk = useMemo(() => hasWebGLSupport(), []);
@@ -258,7 +283,14 @@ export function BoothExplorerPage({
     let active = true;
     apiGet<BoothDetailResponse>(`/api/booths/${selected.ac_no}/${selected.part_no}`)
       .then((res) => {
-        if (active) setDetail(res);
+        if (!active) return;
+        setDetail(res);
+        if (pendingScrollRef.current) {
+          pendingScrollRef.current = false;
+          window.setTimeout(() => {
+            reportCardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }, 80);
+        }
       })
       .catch(() => {
         if (active) setDetail(null);
@@ -269,6 +301,146 @@ export function BoothExplorerPage({
   }, [selected]);
 
   const effectiveGeoMode = analyticsPoints.length > 1800 && geoGranularity === "booths" ? "clusters" : geoGranularity;
+
+  const colorLegendItems = useMemo((): LegendItem[] => {
+    if (studioMode === "treemap" || (studioMode === "geo" && effectiveGeoMode === "clusters")) {
+      const partyCounts = new Map<string, number>();
+      for (const c of clusters) {
+        const p = String(c.sample_winner_party || "Other").toUpperCase();
+        partyCounts.set(p, (partyCounts.get(p) || 0) + 1);
+      }
+      return Array.from(partyCounts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 7)
+        .map(([p, n]) => ({ label: `${p} (${n} clusters)`, color: PARTY_COLORS[p] || "#821912" }));
+    }
+
+    if (colorLens === "winner_party") {
+      const counts = new Map<string, number>();
+      for (const b of analyticsPoints) {
+        const p = String(b.winner_party || "N/A").toUpperCase();
+        counts.set(p, (counts.get(p) || 0) + 1);
+      }
+      return Array.from(counts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 7)
+        .map(([p, n]) => ({ label: `${p} (${n})`, color: PARTY_COLORS[p] || "#64748b" }));
+    }
+    if (colorLens === "dominant_caste") {
+      const counts = new Map<string, number>();
+      for (const b of analyticsPoints) {
+        const c = String(b.dominant_caste || "Unknown");
+        counts.set(c, (counts.get(c) || 0) + 1);
+      }
+      return Array.from(counts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([c, n]) => ({ label: `${c} (${n})`, color: casteColor(c) }));
+    }
+    if (colorLens === "margin_pct") {
+      return [
+        { label: "Razor-thin (≤ 3%)", color: "#dc2626" },
+        { label: "Tight (3–8%)", color: "#f59e0b" },
+        { label: "Moderate (8–18%)", color: "#0d9488" },
+        { label: "Safe (18%+)", color: "#15803d" },
+      ];
+    }
+    if (colorLens === "swing_pct") {
+      return [
+        { label: "Loss (≤ -5%)", color: "#dc2626" },
+        { label: "Flat (-5% to +2%)", color: "#d97706" },
+        { label: "Gain (+2% to +10%)", color: "#0d9488" },
+        { label: "Surge (+10%+)", color: "#15803d" },
+      ];
+    }
+    if (colorLens === "turnout_pct") {
+      return [
+        { label: "Low (< 48%)", color: "#64748b" },
+        { label: "Moderate (48–55%)", color: "#0284c7" },
+        { label: "Active (55–62%)", color: "#d97706" },
+        { label: "High Turnout (62%+)", color: "#821912" },
+      ];
+    }
+    if (colorLens === "youth_18_25_pct") {
+      return [
+        { label: "Low (< 8%)", color: "#64748b" },
+        { label: "Moderate (8–11%)", color: "#0284c7" },
+        { label: "Elevated (11–15%)", color: "#d97706" },
+        { label: "Youth-Heavy (15%+)", color: "#821912" },
+      ];
+    }
+    if (colorLens === "sc_pct" || colorLens === "muslim_pct") {
+      return [
+        { label: "< 8%", color: "#64748b" },
+        { label: "8–18%", color: "#0284c7" },
+        { label: "18–30%", color: "#d97706" },
+        { label: "30%+", color: "#821912" },
+      ];
+    }
+    return [
+      { label: "< 15%", color: "#64748b" },
+      { label: "15–28%", color: "#0284c7" },
+      { label: "28–45%", color: "#d97706" },
+      { label: "45%+", color: "#821912" },
+    ];
+  }, [studioMode, effectiveGeoMode, clusters, colorLens, analyticsPoints]);
+
+  const applyClusterFilter = (c: ClusterRow) => {
+    if (clusterLevel === "pin_code" && /^\d{6}$/.test(c.cluster_name)) {
+      onChangeFilters({ ...filters, pin_codes: [c.cluster_name] });
+    } else if (clusterLevel === "block") {
+      onChangeFilters({ ...filters, blocks: [c.cluster_name] });
+    } else {
+      setSearch(c.cluster_name);
+    }
+  };
+
+  const leafletPoints = useMemo((): LeafletPointItem[] => {
+    if (studioMode !== "geo" || geoBaseLayer === "boundary") return [];
+    if (effectiveGeoMode === "clusters") {
+      return clusters
+        .filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon))
+        .map((c) => ({
+          id: `cl-${c.ac_no}-${c.cluster_name}`,
+          lat: Number(c.lat),
+          lon: Number(c.lon),
+          color: c.sample_winner_party ? PARTY_COLORS[c.sample_winner_party.toUpperCase()] || "#821912" : "#821912",
+          radius: Math.max(8, Math.min(20, Math.sqrt(c.booths) * 2.8)),
+          label: `${c.cluster_name} (${c.booths})`,
+          showLabel: clusters.length <= 35,
+          tooltipHtml: `<b>${c.cluster_name}</b> (${c.ac_name})<br/>${c.booths} booths · ${c.voters.toLocaleString("en-IN")} voters<br/>OBC ${c.obc_pct}% · Muslim ${c.muslim_pct}% · Youth ${c.youth_pct}%<br/>Avg Margin ${c.avg_margin_pct ?? "-"}% · Turnout ${c.avg_turnout_pct ?? "-"}%<br/><span style="color:#821912;font-weight:600">Click to filter this ${clusterLevel.replace("_", " ")}</span>`,
+          onClick: () => applyClusterFilter(c),
+        }));
+    }
+    const pts = analyticsPoints.filter((b) => Number.isFinite(b.lat) && Number.isFinite(b.lon));
+    return pts.map((b) => {
+      const isSel = selected?.ac_no === b.ac_no && selected?.part_no === b.part_no;
+      return {
+        id: `b-${b.ac_no}-${b.part_no}`,
+        lat: Number(b.lat),
+        lon: Number(b.lon),
+        color: metricColor(b, colorLens),
+        radius: isSel ? 10 : Math.max(5.5, Math.min(10, Math.sqrt(b.total_voters) * 0.24)),
+        label: isSel ? `#${b.part_no} ${b.polling_station_name.slice(0, 20)}` : `#${b.part_no}`,
+        showLabel: isSel || pts.length <= 45,
+        tooltipHtml: `<b>AC ${b.ac_no} (${b.ac_name}) · Booth #${b.part_no}</b><br/>${b.polling_station_name}<br/>PIN: ${b.pin_code || "N/A"} · Block: ${b.block || "Urban"}<br/>Voters: <b>${b.total_voters.toLocaleString("en-IN")}</b> · Top Caste: <b>${b.dominant_caste}</b><br/>OBC ${b.obc_pct}% · Muslim ${b.muslim_pct}% · Youth ${b.youth_18_25_pct}%<br/>2022: <b>${b.winner_party || "-"}</b> (Margin ${b.margin_pct ?? "-"}%, Turnout ${b.turnout_pct ?? "-"}%)<br/><span style="color:#821912;font-weight:600">Click pin for full Booth Report Card & Voter List</span>`,
+        onClick: () => selectBoothAndReveal(b.ac_no, b.part_no),
+      };
+    });
+  }, [studioMode, geoBaseLayer, effectiveGeoMode, clusters, analyticsPoints, selected, colorLens, clusterLevel, filters]);
+
+  const leafletAcStyle = useMemo(() => {
+    const scopedAcs = new Set(analyticsPoints.map((b) => b.ac_no));
+    return (acNo: number): LeafletPolygonStyle => {
+      const inScope = scopedAcs.size === 0 || scopedAcs.has(acNo);
+      return {
+        fillColor: inScope ? "#FBF3E4" : "#E5D8C0",
+        fillOpacity: inScope ? 0.14 : 0.04,
+        color: inScope ? "#821912" : "#B8A58B",
+        weight: inScope ? 2 : 0.9,
+      };
+    };
+  }, [analyticsPoints]);
 
   const studioOption = useMemo<Record<string, unknown>>(() => {
     if (studioMode === "geo") {
@@ -292,6 +464,16 @@ export function BoothExplorerPage({
                 value: [b.lon, b.lat, b.total_voters],
                 booth: b,
                 symbolSize: isSel ? 16 : Math.max(6, Math.min(14, Math.sqrt(b.total_voters) * 0.34)),
+                label: {
+                  show: isSel || analyticsPoints.length <= 50,
+                  formatter: () => `#${b.part_no}`,
+                  position: "top",
+                  fontSize: 9.5,
+                  fontWeight: "bold",
+                  color: "#1F1815",
+                  textBorderColor: "#FFFDF8",
+                  textBorderWidth: 2,
+                },
                 itemStyle: {
                   color: metricColor(b, colorLens),
                   borderColor: isSel ? "#1F1815" : "#FFFDF8",
@@ -350,14 +532,21 @@ export function BoothExplorerPage({
           {
             type: "treemap",
             roam: false,
-            nodeClick: "zoomToNode",
-            breadcrumb: { top: 4, itemStyle: { color: "#821912", textStyle: { color: "#fff" } } },
-            upperLabel: { show: true, height: 24, color: "#FFFDF8", backgroundColor: "#5C4E45" },
+            nodeClick: false,
+            breadcrumb: { show: false },
+            label: {
+              show: true,
+              formatter: "{b}\n{c} voters",
+              fontSize: 11,
+              fontWeight: "bold",
+              color: "#FFFDF8",
+            },
             itemStyle: { borderColor: "#FFFDF8", borderWidth: 1.5, gapWidth: 1.5 },
             data: clusters.slice(0, 45).map((c, idx) => ({
               name: c.cluster_name,
               value: c.voters,
-              extra: `${c.booths} booths · OBC ${c.obc_pct}% · Muslim ${c.muslim_pct}% · Margin ${c.avg_margin_pct ?? "-"}%`,
+              cluster: c,
+              extra: `${c.booths} booths · OBC ${c.obc_pct}% · Muslim ${c.muslim_pct}% · Margin ${c.avg_margin_pct ?? "-"}%<br/><i>Click tile to filter this ${clusterLevel.replace("_", " ")}</i>`,
               itemStyle: {
                 color: c.sample_winner_party ? PARTY_COLORS[c.sample_winner_party.toUpperCase()] || CASTE_PALETTE[idx % CASTE_PALETTE.length] : CASTE_PALETTE[idx % CASTE_PALETTE.length],
               },
@@ -382,9 +571,9 @@ export function BoothExplorerPage({
               : "";
           },
         },
-        grid: { left: 16, right: 20, top: 36, bottom: 26, containLabel: true },
-        xAxis: { type: "value", name: xLbl, nameLocation: "middle", nameGap: 24, splitLine: { lineStyle: { color: "#F4ECDC" } } },
-        yAxis: { type: "value", name: yLbl, splitLine: { lineStyle: { color: "#F4ECDC" } } },
+        grid: { left: 32, right: 24, top: 44, bottom: 40, containLabel: true },
+        xAxis: { type: "value", name: xLbl, nameLocation: "middle", nameGap: 28, nameTextStyle: { color: "#2D201B", fontWeight: 700, fontSize: 11.5 }, splitLine: { lineStyle: { color: "#F4ECDC" } } },
+        yAxis: { type: "value", name: yLbl, nameLocation: "middle", nameGap: 44, nameTextStyle: { color: "#2D201B", fontWeight: 700, fontSize: 11.5 }, splitLine: { lineStyle: { color: "#F4ECDC" } } },
         series: [
           {
             type: "scatter",
@@ -421,16 +610,16 @@ export function BoothExplorerPage({
           },
         },
         grid3D: {
-          boxWidth: 110,
-          boxDepth: 110,
-          boxHeight: 85,
-          viewControl: { autoRotate: false, distance: 230, alpha: 24, beta: 38 },
+          boxWidth: 105,
+          boxDepth: 105,
+          boxHeight: 80,
+          viewControl: { autoRotate: false, distance: 255, alpha: 24, beta: 38 },
           axisLine: { lineStyle: { color: "#8C7B6E" } },
           splitLine: { lineStyle: { color: "#EFE5D1" } },
         },
-        xAxis3D: { type: "value", name: xLbl, nameTextStyle: { color: "#2D201B", fontSize: 11 } },
-        yAxis3D: { type: "value", name: yLbl, nameTextStyle: { color: "#2D201B", fontSize: 11 } },
-        zAxis3D: { type: "value", name: zLbl, nameTextStyle: { color: "#2D201B", fontSize: 11 } },
+        xAxis3D: { type: "value", name: xLbl, nameGap: 24, nameTextStyle: { color: "#2D201B", fontSize: 11, fontWeight: "bold" } },
+        yAxis3D: { type: "value", name: yLbl, nameGap: 24, nameTextStyle: { color: "#2D201B", fontSize: 11, fontWeight: "bold" } },
+        zAxis3D: { type: "value", name: zLbl, nameGap: 24, nameTextStyle: { color: "#2D201B", fontSize: 11, fontWeight: "bold" } },
         series: [
           {
             type: "scatter3D",
@@ -522,20 +711,42 @@ export function BoothExplorerPage({
 
   const sectionSunburstOption = useMemo(() => {
     if (!detail || detail.sections.length === 0) return {};
-    const treeData = detail.sections.slice(0, 10).map((sec, idx) => ({
-      name: sec.section_name || `Sec ${sec.section_no}`,
-      value: sec.total_voters,
-      itemStyle: { color: CASTE_PALETTE[idx % CASTE_PALETTE.length] },
-      children: (sec.top_castes || []).slice(0, 4).map((c) => ({ name: c.caste, value: c.count })),
-    }));
+    const treeData = detail.sections.slice(0, 10).map((sec, idx) => {
+      const secLabel = sec.section_name || `Sec ${sec.section_no}`;
+      return {
+        name: secLabel,
+        value: sec.total_voters,
+        sectionName: secLabel,
+        itemStyle: { color: CASTE_PALETTE[idx % CASTE_PALETTE.length] },
+        children: (sec.top_castes || []).slice(0, 4).map((c) => ({
+          name: c.caste,
+          value: c.count,
+          sectionName: secLabel,
+          casteName: c.caste,
+        })),
+      };
+    });
     return {
       tooltip: { trigger: "item", formatter: "{b}: {c} voters" },
       series: [
         {
           type: "sunburst",
-          radius: ["18%", "82%"],
-          label: { rotate: "radial", fontSize: compact ? 9 : 10, minAngle: 16, overflow: "truncate", width: 64 },
+          radius: ["16%", "88%"],
+          nodeClick: false,
           itemStyle: { borderColor: "#FFFDF8", borderWidth: 1.5 },
+          levels: [
+            {},
+            {
+              r0: "16%",
+              r1: "52%",
+              label: { rotate: "tangential", fontSize: compact ? 8.5 : 10, minAngle: 14, overflow: "truncate", width: 56 },
+            },
+            {
+              r0: "52%",
+              r1: "88%",
+              label: { rotate: "radial", align: "right", fontSize: compact ? 8 : 9.5, minAngle: 11, overflow: "truncate", width: 58 },
+            },
+          ],
           data: treeData,
         },
       ],
@@ -586,15 +797,32 @@ export function BoothExplorerPage({
       </div>
 
       <div className="mb-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card title="Mohalla / Section Caste Sunburst" subtitle="Inner ring = locality/mohalla; outer ring = dominant castes. Tap a locality to filter voters.">
+        <Card
+          title="Mohalla / Section Caste Sunburst"
+          subtitle="Inner ring = locality/mohalla; outer ring = dominant castes. Tap any ring slice to filter Voters."
+          guide={{
+            label: "How to read this Sunburst?",
+            summary:
+              "Inner slices show the biggest localities (mohallas/villages) in this polling booth. Outer slices break down the leading castes inside each locality.",
+            action: "Click any inner locality or outer caste slice to jump straight to those filtered voters.",
+          }}
+        >
           {detail.sections.length > 0 ? (
             <EChartBox
               option={sectionSunburstOption}
-              height={290}
+              height={310}
               onChartClick={(p) => {
-                const name = String(p.name || "");
-                if (detail.sections.some((s) => (s.section_name || `Sec ${s.section_no}`) === name)) {
-                  onChangeFilters({ ...filters, ac_no: detail.booth.ac_no, ac_nos: [detail.booth.ac_no], part_no: detail.booth.part_no, section_names: [name] });
+                const d = p.data as { sectionName?: string; casteName?: string } | undefined;
+                const sec = d?.sectionName;
+                if (sec) {
+                  onChangeFilters({
+                    ...filters,
+                    ac_no: detail.booth.ac_no,
+                    ac_nos: [detail.booth.ac_no],
+                    part_no: detail.booth.part_no,
+                    section_names: [sec],
+                    castes: d?.casteName ? [d.casteName] : filters.castes,
+                  });
                   onNavigate("voters");
                 }
               }}
@@ -603,8 +831,16 @@ export function BoothExplorerPage({
             <div className="py-12 text-center text-sm text-[#6E5C4F]">No section breakdown found.</div>
           )}
         </Card>
-        <Card title="Booth vs. Constituency Radar" subtitle="Compares this polling booth against the AC-wide average across 6 structural axes.">
-          <EChartBox option={radarOption} height={290} />
+        <Card
+          title="Booth vs. Constituency Radar"
+          subtitle="Compares this polling booth against the AC-wide average across 6 structural axes."
+          guide={{
+            label: "What do the Radar rings mean?",
+            summary:
+              "Overlays this booth (crimson shaded shape) against the constituency average (dashed blue line) across Youth %, Women %, Turnout %, Caste Coverage, Family Size, and Caste Diversity.",
+          }}
+        >
+          <EChartBox option={radarOption} height={310} />
         </Card>
       </div>
 
@@ -644,6 +880,13 @@ export function BoothExplorerPage({
           )}
         </div>
       </div>
+
+      <BoothVoterListPanel
+        acNo={detail.booth.ac_no}
+        partNo={detail.booth.part_no}
+        totalBoothVoters={Number(detail.booth.total_voters || 0)}
+        sections={detail.sections}
+      />
     </>
   ) : null;
 
@@ -652,6 +895,13 @@ export function BoothExplorerPage({
       <Card
         title="Interactive Booth Map & 2D/3D Studio"
         subtitle={`Visualizing ${analyticsPoints.length.toLocaleString("en-IN")} of ${totalMatching.toLocaleString("en-IN")} matching booths across PIN/Block centroids & Form 20 history.`}
+        guide={{
+          label: "How does Booth Studio work?",
+          summary:
+            "Explore every polling booth in 5 modes: Booth Map (Boundary, Road Streets, or Satellite Imagery), Cluster Map (PIN/Block tiles sized by voters), 2D Brush (drag a box to filter outlier booths), and 3D Cube / Skyline.",
+          colors: "Pin and dot colors always follow the active 'Color By' lens and the exact Color Key shown below.",
+          action: "Click any pin, scatter point, treemap tile, or table row below to scroll directly to its Booth Report Card and open its Full Voter List.",
+        }}
         rightSlot={
           <div className="flex flex-wrap gap-1 rounded-xl bg-[#FAF4E8] p-1">
             {(
@@ -710,6 +960,43 @@ export function BoothExplorerPage({
               </>
             )}
 
+            {studioMode === "geo" && (
+              <div className="inline-flex rounded-lg border border-[#E2D3B8] bg-white p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setGeoBaseLayer("boundary")}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ${geoBaseLayer === "boundary" ? "bg-[#821912] text-white" : "text-[#5C4E45]"}`}
+                >
+                  Boundary
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGeoBaseLayer("road")}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ${geoBaseLayer === "road" ? "bg-[#821912] text-white" : "text-[#5C4E45]"}`}
+                >
+                  <Navigation className="h-3 w-3" /> Road
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGeoBaseLayer("satellite")}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ${geoBaseLayer === "satellite" ? "bg-[#821912] text-white" : "text-[#5C4E45]"}`}
+                >
+                  <Globe className="h-3 w-3" /> Satellite
+                </button>
+              </div>
+            )}
+
+            {!compact && studioMode === "geo" && (
+              <button
+                type="button"
+                onClick={() => setMapExpanded((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#E2D3B8] bg-white px-2.5 py-1 text-[11px] font-bold text-[#5C4E45] hover:text-[#821912]"
+              >
+                {mapExpanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                {mapExpanded ? "Compact Map" : "Expand Map"}
+              </button>
+            )}
+
             {studioMode === "geo" && analyticsPoints.length <= 1800 && (
               <div className="inline-flex rounded-lg border border-[#E2D3B8] bg-white p-0.5">
                 {(["booths", "clusters"] as const).map((g) => (
@@ -753,41 +1040,66 @@ export function BoothExplorerPage({
           )}
         </div>
 
-        <EChartBox
-          option={studioOption}
-          height={420}
-          mobileHeight={320}
-          onChartClick={(p) => {
-            const d = p.data as { booth?: BoothPoint; cluster?: ClusterRow } | undefined;
-            if (d?.booth) {
-              setSelected({ ac_no: d.booth.ac_no, part_no: d.booth.part_no });
-              if (window.innerWidth < 1024) setMobileDetailOpen(true);
-            } else if (d?.cluster && studioMode === "geo") {
-              if (clusterLevel === "pin_code" && /^\d{6}$/.test(d.cluster.cluster_name)) {
-                onChangeFilters({ ...filters, pin_codes: [d.cluster.cluster_name] });
-              } else if (clusterLevel === "block") {
-                onChangeFilters({ ...filters, blocks: [d.cluster.cluster_name] });
-              }
+        {colorLegendItems.length > 0 && (
+          <div className="mb-3">
+            <ColorLegend title="Color Key" items={colorLegendItems} />
+          </div>
+        )}
+
+        {studioMode === "geo" && geoBaseLayer !== "boundary" ? (
+          <LeafletMapView
+            baseLayer={geoBaseLayer}
+            height={compact ? 420 : mapExpanded ? 680 : 560}
+            geojsonUrl="/maps/prayaganchal_acs.geojson"
+            polygonStyle={leafletAcStyle}
+            showPolygonLabels={false}
+            points={leafletPoints}
+            selectedPointId={selected ? `b-${selected.ac_no}-${selected.part_no}` : null}
+            fitBoundsKey={`${geoBaseLayer}-${effectiveGeoMode}-${analyticsPoints.length}-${clusters.length}-${filters.ac_nos?.join(",") || filters.ac_no || "all"}`}
+            emptyMessage={
+              effectiveGeoMode === "clusters"
+                ? "Showing cluster bubbles (>1,800 matching booths). Filter to 1–4 ACs to inspect individual polling booth pins."
+                : undefined
             }
-          }}
-          onBrushEnd={(idxs) => {
-            if (studioMode !== "scatter2d") return;
-            if (idxs.length === 0) setBrushedBoothKeys(null);
-            else {
-              const s = new Set<string>();
-              for (const i of idxs) {
-                const b = analyticsPoints[i];
-                if (b) s.add(`${b.ac_no}_${b.part_no}`);
+          />
+        ) : (
+          <EChartBox
+            option={studioOption}
+            height={studioMode === "geo" ? (compact ? 420 : mapExpanded ? 680 : 560) : 440}
+            mobileHeight={360}
+            onChartClick={(p) => {
+              const d = p.data as { booth?: BoothPoint; cluster?: ClusterRow } | undefined;
+              if (d?.booth) {
+                selectBoothAndReveal(d.booth.ac_no, d.booth.part_no);
+              } else if (d?.cluster && (studioMode === "geo" || studioMode === "treemap")) {
+                applyClusterFilter(d.cluster);
               }
-              setBrushedBoothKeys(s);
-            }
-          }}
-        />
+            }}
+            onBrushEnd={(idxs) => {
+              if (studioMode !== "scatter2d") return;
+              if (idxs.length === 0) setBrushedBoothKeys(null);
+              else {
+                const s = new Set<string>();
+                for (const i of idxs) {
+                  const b = analyticsPoints[i];
+                  if (b) s.add(`${b.ac_no}_${b.part_no}`);
+                }
+                setBrushedBoothKeys(s);
+              }
+            }}
+          />
+        )}
       </Card>
 
       <Card
         title="Priority Booth Finder"
-        subtitle={`Showing ${displayedBooths.length} of ${totalMatching.toLocaleString("en-IN")} booths. Tap any row or map point for full Report Card.`}
+        subtitle={`Showing ${displayedBooths.length} of ${totalMatching.toLocaleString("en-IN")} booths. Click any row for full Booth Report Card & Voter List.`}
+        guide={{
+          label: "How does Priority Booth Finder work?",
+          summary:
+            "Lists booths matching your global filters (or your brushed selection box in 2D Brush mode). Sort by tightness of 2022 margin, voter count, or demographic share.",
+          action: "Click any table row to open that booth's Report Card, Form 20 history, and serial-by-serial Voter List.",
+        }}
       >
         <div className="mb-4 grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
           <div className="relative col-span-2 sm:min-w-[240px] sm:flex-1">
@@ -816,8 +1128,7 @@ export function BoothExplorerPage({
             rows={displayedBooths}
             maxHeight={340}
             onRowClick={(r) => {
-              setSelected({ ac_no: Number(r.ac_no), part_no: Number(r.part_no) });
-              if (window.innerWidth < 1024) setMobileDetailOpen(true);
+              selectBoothAndReveal(Number(r.ac_no), Number(r.part_no));
             }}
             columns={[
               { key: "ac_no", label: "AC", format: (v, r) => `${v} · ${r.ac_name}` },
@@ -836,7 +1147,7 @@ export function BoothExplorerPage({
       </Card>
 
       {detail && (
-        <div className="hidden lg:block">
+        <div ref={reportCardRef} className="hidden scroll-mt-4 lg:block">
           <Card title={`Booth Report Card — AC ${detail.booth.ac_no} (${detail.booth.ac_name}) · Booth #${detail.booth.part_no}`} subtitle={detail.booth.polling_station_name}>
             {reportCardBody}
           </Card>

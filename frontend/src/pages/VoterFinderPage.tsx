@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Download, Search, UserRound } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Search, UserRound } from "lucide-react";
 import { apiGet, toQueryParams } from "../api/client";
 import { Card, MobileSheet, SimpleTable } from "../components/UiParts";
 import type { GlobalFilters } from "../types";
@@ -50,6 +50,7 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errMsg, setErrMsg] = useState("");
+  const profileRef = useRef<HTMLDivElement | null>(null);
 
   const runSearch = () => {
     setLoading(true);
@@ -89,12 +90,6 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
       .then((res) => setCoResidents(res.members))
       .catch(() => setCoResidents([]));
   }, [activeVoter]);
-
-  const exportUrl = (pannaSorted: boolean) => {
-    const base = (import.meta.env.VITE_API_BASE_URL as string | undefined) || "";
-    const qs = toQueryParams(filters, { panna_sorted: pannaSorted ? "true" : "false" });
-    return `${base}/api/voters/export.csv${qs}`;
-  };
 
   const selectCls =
     "rounded-xl border border-[#E2D3B8] bg-white px-3 py-2.5 text-base text-[#1F1815] focus:border-[#821912] focus:outline-none sm:rounded-lg sm:px-2.5 sm:py-2 sm:text-xs";
@@ -163,16 +158,12 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
       <Card
         title="Search Registered Voters"
         subtitle="Uses all active filters (District, Block, PIN, Caste, Age, Margin) + FTS5 name/EPIC lookup"
-        rightSlot={
-          <div className="flex flex-wrap gap-2">
-            <a href={exportUrl(false)} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#E2D3B8] bg-white px-3 py-1.5 text-xs font-semibold text-[#2D201B] hover:bg-[#FAF4E8]">
-              <Download className="h-3.5 w-3.5" /> Voter CSV
-            </a>
-            <a href={exportUrl(true)} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#821912] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#6A130D]">
-              <Download className="h-3.5 w-3.5" /> Panna Walk List
-            </a>
-          </div>
-        }
+        guide={{
+          label: "How does Voter Finder work?",
+          summary:
+            "Searches individual registered voters using full-text indexing (FTS5) alongside every global filter in the top/sidebar filter bar.",
+          action: "Click any voter row to inspect their complete 360° profile and every family co-resident registered under the same House Key.",
+        }}
       >
         <form
           onSubmit={(e) => {
@@ -226,7 +217,11 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
           rows={voters}
           onRowClick={(r) => {
             setActiveVoter(r as unknown as VoterRecord);
-            if (window.innerWidth < 1280) setMobileProfileOpen(true);
+            if (window.innerWidth < 1280) {
+              setMobileProfileOpen(true);
+            } else {
+              window.setTimeout(() => profileRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+            }
           }}
           columns={[
             { key: "ac_no", label: "AC" },
@@ -245,7 +240,7 @@ export function VoterFinderPage({ filters }: { filters: GlobalFilters }) {
       </Card>
 
       {activeVoter && (
-        <div className="hidden gap-5 xl:grid xl:grid-cols-12">
+        <div ref={profileRef} className="hidden scroll-mt-4 gap-5 xl:grid xl:grid-cols-12">
           <div className="xl:col-span-5">
             <Card title="Voter 360° Profile" subtitle={`AC ${activeVoter.ac_no} (${activeVoter.ac_name}) · Booth #${activeVoter.part_no}`}>
               {voterProfileDetail}

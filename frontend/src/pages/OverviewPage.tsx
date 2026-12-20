@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { apiGet, toQueryParams } from "../api/client";
 import { EChartBox, useIsCompactViewport } from "../components/EChartCard";
-import { Card, KpiCard, SimpleTable, TakeawayBar } from "../components/UiParts";
+import { Card, ColorLegend, KpiCard, SimpleTable, TakeawayBar } from "../components/UiParts";
 import type { GlobalFilters } from "../types";
 
 interface OverviewResponse {
@@ -121,6 +121,7 @@ export function OverviewPage({
             type: "treemap",
             nodeClick: false,
             breadcrumb: { show: false },
+            label: { show: true, formatter: "{b}\n{c}", fontSize: 11, fontWeight: "bold", color: "#FFFDF8" },
             itemStyle: { borderColor: "#FFFDF8", borderWidth: 1.5 },
             data: rows.slice(0, 35).map((r, i) => ({
               name: String(r.unit_label),
@@ -235,9 +236,9 @@ export function OverviewPage({
             : "";
         },
       },
-      grid: { left: 10, right: 20, top: 20, bottom: 26, containLabel: true },
-      xAxis: { type: "value", name: "OBC Share %", nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: "#F4ECDC" } } },
-      yAxis: { type: "value", name: "Muslim Share %", splitLine: { lineStyle: { color: "#F4ECDC" } } },
+      grid: { left: 28, right: 20, top: 24, bottom: 38, containLabel: true },
+      xAxis: { type: "value", name: "OBC Share %", nameLocation: "middle", nameGap: 26, nameTextStyle: { fontWeight: 700, color: "#2D201B" }, splitLine: { lineStyle: { color: "#F4ECDC" } } },
+      yAxis: { type: "value", name: "Muslim Share %", nameLocation: "middle", nameGap: 38, nameTextStyle: { fontWeight: 700, color: "#2D201B" }, splitLine: { lineStyle: { color: "#F4ECDC" } } },
       series: [
         {
           type: "scatter",
@@ -301,6 +302,12 @@ export function OverviewPage({
           <Card
             title="Electorate Size & Hierarchy"
             subtitle="Compare voter scale across seats, blocks, or PIN zones (click any bar/tile to drill in)"
+            guide={{
+              label: "What does this chart show?",
+              summary:
+                "Ranks administrative units (Constituency, Block, PIN Code, or Panchayat) by total voter count. Switch between Bars and Treemap blocks.",
+              action: "Click any bar or treemap block to drill the dashboard directly into that area.",
+            }}
             rightSlot={
               <div className="flex flex-wrap items-center gap-2">
                 <div className="inline-flex rounded-lg border border-[#E2D3B8] bg-[#FAF4E8] p-0.5 text-xs">
@@ -330,7 +337,16 @@ export function OverviewPage({
         </div>
 
         <div className="xl:col-span-5">
-          <Card title="Social Category Mix" subtitle="Verified direct surname lookup + unanimous household caste match">
+          <Card
+            title="Social Category Mix"
+            subtitle="Verified direct surname lookup + unanimous household caste match"
+            guide={{
+              label: "How are Social Categories calculated?",
+              summary: "Combines direct surname/community roll matching with unanimous family-head caste assignment across households.",
+              colors: "OBC (Purple), General (Teal), SC (Amber), ST (Blue), Unmapped (Grey).",
+              action: "Click any donut slice to filter the entire dashboard to that Social Category.",
+            }}
+          >
             <EChartBox
               option={categoryPieOption}
               height={370}
@@ -362,7 +378,26 @@ export function OverviewPage({
           <EChartBox option={compareOption} height={340} mobileHeight={270} onBarClick={handleUnitDrill} />
         </Card>
 
-        <Card title="2D Demographic Matrix (OBC % × Muslim %)" subtitle="Bubble size = total voters; crimson = Youth >= 15%. Tap any unit to drill in.">
+        <Card
+          title="2D Demographic Matrix (OBC % × Muslim %)"
+          subtitle="Bubble size = total voters across active units. Click any bubble to drill directly into that unit."
+          guide={{
+            label: "How to read the Demographic Matrix?",
+            summary:
+              "Positions each area by OBC Share % (horizontal) and Muslim Share % (vertical). Larger circles hold more voters.",
+            colors: "Crimson bubbles mark Youth-Heavy regions (15%+ voters aged 18–25); Blue bubbles represent < 15% youth share.",
+            action: "Click any bubble to drill down into that constituency, block, or PIN code.",
+          }}
+        >
+          <div className="mb-2">
+            <ColorLegend
+              title="Bubble Color"
+              items={[
+                { label: "Youth >= 15%", color: "#821912" },
+                { label: "Youth < 15%", color: "#0284C7" },
+              ]}
+            />
+          </div>
           <EChartBox
             option={bubbleOption}
             height={340}
